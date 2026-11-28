@@ -18,6 +18,17 @@
 //   server -> everyone: {type:'guide', on, rate, t0}   t0 = server time the guide started
 //   server -> phone:  {type:'replaced'}         another phone took this slot; stop reconnecting
 //   server -> phone:  {type:'partnerBeat', t}   the OTHER phone's heartbeat (felt as a vibration in the app)
+//
+// Online rooms (no big screen): two phones join the same code and the phones
+// do everything themselves (see public/duo.js).
+//   phone  -> {type:'hello', role:'phone', player, room:'K7M2', key, join?}
+//             key = a random id per device (a reload keeps its slot, a stranger can't take it)
+//             join = true the first time B connects: refused if nobody is waiting
+//   server -> phone: {type:'joined', room, player} | {type:'noroom'} | {type:'taken'} | {type:'full'}
+//   server -> phones in the room: {type:'presence', A, B, room}
+//   beat / status from one phone are passed to the other phone (with `player`);
+//   {type:'sync', ...} and {type:'ctl', ...} are passed on as they are (A's phone
+//   runs the session and sends 'sync'; B's phone sends 'ctl' requests). Not recorded.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -59,7 +70,15 @@ const server = http.createServer(async (req, res) => {
 
 const wss = new WebSocketServer({ server, path: '/ws' });
 const displays = new Set();
-const phones = { A: null, B: null };
+const phones = { A: null, B: null };           // the big-screen room
+const rooms = new Map();                       // online rooms: code -> { A, B }
+const cleanRoom = (r) => (typeof r === 'string' && /^[A-Z0-9]{4,8}$/.test(r) ? r : '');
+const slotsOf = (room) => {
+  if (!room) return phones;
+  if (!rooms.has(room)) rooms.set(room, { A: null, B: null });
+  return rooms.get(room);
+};
+const alive = (w) => w && w.readyState === 1;
 let guide = { type: 'guide', on: false, rate: 6, t0: Date.now() };
 
 function send(ws, msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
@@ -71,7 +90,13 @@ function toEveryone(msg) {
   toDisplays(msg);
   for (const p of ['A', 'B']) send(phones[p], msg);
 }
-function presence() {
+function presence(room = '') {
+  if (room) {
+    const s = slotsOf(room);
+    const msg = { type: 'presence', A: !!s.A, B: !!s.B, room };
+    for (const p of ['A', 'B']) send(s[p], msg);
+    return;
+  }
   const msg = { type: 'presence', A: !!phones.A, B: !!phones.B };
   toDisplays(msg);
   record(msg);
@@ -92,8 +117,21 @@ wss.on('connection', (ws) => {
       }
       if (m.role === 'phone') {
         const p = m.player === 'B' ? 'B' : 'A';
-        if (ws.player && ws.player !== p && phones[ws.player] === ws) phones[ws.player] = null; // switched slot
-        const old = phones[p];
+        const room = cleanRoom(m.room);
+        const key = String(m.key || '').slice(0, 40);
+        const slots = slotsOf(room);
+        if (room) {
+          // nobody is waiting with this code
+          if (m.join && !alive(slots.A) && !alive(slots.B)) { if (!slots.A && !slots.B) rooms.delete(room); return send(ws, { type: 'noroom', room }); }
+          // the slot belongs to another device that is still connected
+          const holder = slots[p];
+          if (alive(holder) && holder !== ws && holder.key && holder.key !== key) return send(ws, { type: p === 'A' ? 'taken' : 'full', room });
+        }
+        if (ws.player && (ws.player !== p || ws.room !== room)) { // switched slot or room
+          const was = slotsOf(ws.room || '');
+          if (was[ws.player] === ws) { was[ws.player] = null; presence(ws.room || ''); }
+        }
+        const old = slots[p];
         if (old && old !== ws) {
           // newest phone takes the slot. Tell the old one, so it doesn't
           // reconnect and kick the new one straight back out.
@@ -101,10 +139,22 @@ wss.on('connection', (ws) => {
           old.role = 'replaced';
           old.close();
         }
-        phones[p] = ws; ws.role = 'phone'; ws.player = p;
-        console.log(`phone ${p} connected`);
-        send(ws, guide);
-        presence();
+        slots[p] = ws; ws.role = 'phone'; ws.player = p; ws.room = room; ws.key = key;
+        console.log(`phone ${p} connected${room ? ' to online room ' + room : ''}`);
+        if (room) send(ws, { type: 'joined', room, player: p });
+        else send(ws, guide);
+        presence(room);
+      }
+      return;
+    }
+
+    if (ws.role === 'phone' && ws.room) {
+      // online room: the two phones talk to each other
+      const other = slotsOf(ws.room)[ws.player === 'A' ? 'B' : 'A'];
+      if (m.type === 'beat' || m.type === 'status') send(other, { ...m, player: ws.player });
+      else if (m.type === 'sync' || m.type === 'ctl') {
+        const s = JSON.stringify({ ...m, player: ws.player });
+        if (s.length < 8000 && alive(other)) other.send(s);
       }
       return;
     }
@@ -143,11 +193,15 @@ wss.on('connection', (ws) => {
 
   ws.on('close', () => {
     displays.delete(ws);
-    if (ws.role === 'phone' && phones[ws.player] === ws) {
-      phones[ws.player] = null;
-      console.log(`phone ${ws.player} left`);
-      presence();
+    if (ws.role !== 'phone') return;
+    const room = ws.room || '';
+    const slots = slotsOf(room);
+    if (slots[ws.player] === ws) {
+      slots[ws.player] = null;
+      console.log(`phone ${ws.player} left${room ? ' online room ' + room : ''}`);
+      presence(room);
     }
+    if (room && !slots.A && !slots.B) rooms.delete(room);
   });
 });
 

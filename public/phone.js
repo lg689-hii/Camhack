@@ -11,6 +11,16 @@
   };
   // the QR code / URL decides the player; otherwise reuse the last one
   let player = params.get('p') === 'B' ? 'B' : params.get('p') === 'A' ? 'A' : (store.get('player') === 'B' ? 'B' : 'A');
+  // online (no big screen): ?room=K7M2. The phones run the session between
+  // themselves (duo.js); A created the code, B entered it.
+  let room = /^[A-Z0-9]{4,8}$/.test(params.get('room') || '') ? params.get('room') : '';
+  let joining = room && params.get('join') === '1'; // B's first hello: only if someone is waiting
+  const deviceKey = store.get('key') || (() => { const k = Math.random().toString(36).slice(2, 12); store.set('key', k); return k; })();
+  if (room) document.body.classList.add('online');
+  // ?fake=70: a made-up 70 bpm pulse instead of the camera (testing, demos)
+  const fakeBpm = Number(params.get('fake')) || 0;
+  // tell the online session (duo.js) what is happening on this phone
+  const emit = (name, detail) => { try { window.dispatchEvent(new CustomEvent('hs:' + name, { detail })); } catch (e) {} };
 
   const video = $('video');
   const grab = $('grab');
@@ -102,9 +112,33 @@
   }
   let wasSynced = false;
 
-  const net = Net(() => ({ type: 'hello', role: 'phone', player }), onMessage, () => render());
+  // what the online session (duo.js) needs from this page
+  window.HS = Object.assign(window.HS || {}, {
+    player, deviceKey, get room() { return room; },
+    setRoom(r) { room = r; params.set('room', r); history.replaceState(null, '', '?' + params.toString()); },
+    thump: () => thump(), chime: () => chime(),
+    haptic: () => { if (nativeApp && haptics) toApp({ cmd: 'haptic' }); },
+    fingerOn: () => !!(stream && finger),
+    start: () => { ensureAudio(); showMeasuring(); startCamera(); },
+    get started() { return !!stream; },
+    guide: null,
+  });
+
+  const hello = () => (room ? { type: 'hello', role: 'phone', player, room, key: deviceKey, join: joining || undefined } : { type: 'hello', role: 'phone', player });
+  const net = Net(hello, onMessage, (up) => { render(); emit('net', { up }); });
+  window.HS.net = net;
+  window.HS.rehello = () => net.send(hello());
 
   function onMessage(m) {
+    if (room) {
+      if (m.type === 'joined') {
+        joining = false;
+        if (params.get('join')) { params.delete('join'); history.replaceState(null, '', '?' + params.toString()); }
+      }
+      if (m.type === 'replaced') { replaced = true; render(); }
+      emit('msg', m);
+      return; // everything else in an online session is handled by duo.js
+    }
     if (m.type === 'guide') guide = m;
     if (m.type === 'coach') { coach = m; coachAt = performance.now(); renderCoach(); }
     if (m.type === 'replaced') { replaced = true; render(); }
@@ -123,8 +157,9 @@
 
   function setPlayer(p) {
     player = p;
-    store.set('player', p);
-    history.replaceState(null, '', `?p=${p}`);
+    if (!room) store.set('player', p);
+    params.set('p', p);
+    history.replaceState(null, '', '?' + params.toString());
     $('pA').classList.toggle('on', p === 'A');
     $('pB').classList.toggle('on', p === 'B');
     net.send({ type: 'hello', role: 'phone', player: p });
@@ -134,6 +169,7 @@
   setPlayer(player);
 
   async function startCamera() {
+    if (fakeBpm) return startFake();
     if (nativeApp && !useScreenLight) return startNative();
     if (nativeOn) { toApp({ cmd: 'stop' }); nativeOn = false; $('lens').classList.remove('native'); }
     if (stream) stream.getTracks().forEach((t) => t.stop());
@@ -202,6 +238,43 @@
     $('camswitch').style.display = nativeStatus && nativeStatus.lenses && nativeStatus.lenses.length > 1 ? '' : 'none';
     toApp({ cmd: 'start', lens: nativeLens });
     nativeOn = true;
+    keepAwake();
+    render();
+  }
+  // a made-up fingertip: a pulse at ~fakeBpm whose rate rises on every
+  // in-breath and falls on every out-breath (with the guide when it's on),
+  // fed through the real pulse detector
+  function startFake() {
+    stream = { native: true, getTracks: () => [{ stop() {} }], getVideoTracks: () => [{ label: `made-up pulse (${fakeBpm} bpm)`, getCapabilities: () => ({}), applyConstraints: async () => {} }] };
+    torch = 'on'; cameraError = null; live = false;
+    det.r.reset(); det.g.reset();
+    $('lens').classList.add('native');
+    $('camname').textContent = 'using: a made-up pulse (?fake=)';
+    let phase = 0, psi = Math.random() * 6, last = performance.now();
+    const ownBreath = 3800 + Math.random() * 2600; // ms per breath before following the guide
+    clearInterval(startFake.timer);
+    startFake.timer = setInterval(() => {
+      const now = performance.now(), dt = now - last; last = now;
+      const g = window.HS && window.HS.guide && window.HS.guide.on ? window.HS.guide : guide.on ? guide : null;
+      // breathing (0..1, 0 = start of an in-breath): its own pace, slowly
+      // drawn onto the guide's like a person slowly following the circle (~45 s)
+      psi += dt / ownBreath;
+      if (g) {
+        const period = 60000 / g.rate, target = (net.serverNow() - g.t0) / period;
+        const follow = Math.max(0, Math.min(1, (now - (startFake.guideSince ??= now) - 15000) / 30000));
+        psi += (dt / period - dt / ownBreath) * follow;
+        psi += 0.00004 * follow * dt * Math.sin(2 * Math.PI * (target - psi));
+      } else startFake.guideSince = null;
+      const breath = ((psi % 1) + 1) % 1;
+      const bpm = fakeBpm - 4 * Math.cos(2 * Math.PI * (breath - 0.12)); // peaks late in the in-breath
+      phase += (bpm / 60000) * dt;
+      const p = phase % 1;
+      const pulse = Math.exp(-((p - 0.2) ** 2) / (2 * 0.06 ** 2)) + 0.35 * Math.exp(-((p - 0.5) ** 2) / (2 * 0.08 ** 2));
+      const n = () => (Math.random() - 0.5) * 0.25;
+      const t = performance.timeOrigin + now;
+      handleFrame(t, 190 - 1.6 * pulse + n(), 45 - 0.9 * pulse + n(), 30 + n(), 0.96, 0);
+      if (Math.random() < 0.1) $('lens').style.background = `rgb(${190 - Math.round(20 * pulse)}, 30, 25)`;
+    }, 33);
     keepAwake();
     render();
   }
@@ -371,6 +444,8 @@
     if (live && beat.bpm) {
       if (beat.filled) net.send({ type: 'beat', t: beat.filled + net.offset, bpm: beat.bpm, quality: beat.quality, filled: true }); // repaired missed beat
       net.send({ type: 'beat', t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality });
+      if (beat.filled) emit('beat', { t: beat.filled + net.offset, bpm: beat.bpm, quality: beat.quality, filled: true });
+      emit('beat', { t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality });
     }
     render();
   }
@@ -448,12 +523,13 @@
     $('msg').textContent = a.msg;
     const html = a.tips.slice(0, 3).map((t) => `<li class="${t.kind}"><span class="ic" aria-hidden="true"></span><span>${t.text}</span></li>`).join('');
     if (html !== lastTipsHtml) { $('tips').innerHTML = html; lastTipsHtml = html; } // don't flicker
+    if (room) emit('advice', { msg: a.msg, tip: a.tips[0] ? a.tips[0].text : '', ring: a.ring, finger, live, bpm: finger && d.bpm ? d.bpm : null });
     const fg = $('ringfg');
     fg.style.stroke = RING_COLOURS[a.ring];
     fg.style.strokeDashoffset = (CIRC * (1 - a.progress)).toFixed(1);
     $('takeback').style.display = replaced ? '' : 'none';
     $('debug').innerHTML =
-      `player ${player} · server ${net.connected ? 'connected' : 'DISCONNECTED'} · clock offset ${Math.round(net.offset)} ms (rtt ${net.rtt ?? '-'})<br>` +
+      `player ${player}${room ? ' · online room ' + room : ''} · server ${net.connected ? 'connected' : 'DISCONNECTED'} · clock offset ${Math.round(net.offset)} ms (rtt ${net.rtt ?? '-'})<br>` +
       `torch: ${useScreenLight ? 'screen light' : torch} · channel ${channel} · quality ${d.quality.toFixed(2)}<br>` +
       `signal ${d.amp.toFixed(3)} (min ${d.minAmp}) · coverage ${(diag.coverage * 100).toFixed(0)}% · samples sent ${samplesSent} · rgb ${lastRGB.map((x) => x.toFixed(0)).join(', ')} · finger ${finger}` +
       (nativeOn && nativeStatus ? `<br>app camera: ${nativeStatus.lens} · ${nativeStatus.fps ?? '?'} fps · exposure ${nativeStatus.exposure} · ISO ${nativeStatus.iso ?? '?'} · shutter ${nativeStatus.shutterMs ?? '?'} ms${nativeStatus.error ? ' · ERROR ' + nativeStatus.error : ''}` : '');
@@ -467,6 +543,7 @@
     }
     const d = current();
     net.send({ type: 'status', finger, live, bpm: finger && live ? d.bpm : null, quality: finger ? d.quality : 0, torch: useScreenLight ? 'screen' : torch });
+    if (room) emit('status', { finger, live, bpm: finger && live ? d.bpm : null, quality: finger ? d.quality : 0 });
     // remember this lens/light once it has given a clear pulse
     if (finger && live && d.quality > 0.6 && track()) {
       const label = track().label;
@@ -514,10 +591,11 @@
     const b = Array.isArray(mine.breaths) ? mine.breaths : [];
     $('coachdots').innerHTML = b.length ? '<span>Your breaths</span>' + b.map((g) => `<i class="${g ? 'good' : ''}"></i>`).join('') : '';
   }
-  setInterval(renderCoach, 1000);
+  if (!room) setInterval(renderCoach, 1000);
 
   // breathing guide: the same rhythm as the big screen, from the server clock
   function drawGuide() {
+    if (room) return; // the online session draws its own
     const el = $('guide');
     el.style.display = guide.on ? '' : 'none';
     if (guide.on) {

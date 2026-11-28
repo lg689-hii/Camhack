@@ -113,20 +113,65 @@
   function onBeat(who, t, bpm, quality) {
     const p = P[who];
     p.bpm = bpm; p.quality = quality; p.lastBeat = performance.now();
-    pulse(who);
-    thump(who === 'A' ? -0.7 : 0.7);
-    if (finale) { finaleBeat(); return; } // finished: keep the merged heart beating, nothing else
+    // the picture (and the sound) beat through the harmony clock, see "hearts" below
+    clock.beat(who, performance.now() - (net.serverNow() - t));
+    if (finale) return; // finished: keep the merged heart beating, nothing else
     meter.beat(who, t);
     if (rec) rec.beat(who, t, bpm, quality);
     render();
   }
 
-  function pulse(who) {
-    const h = $('heart' + who);
-    h.classList.remove('idle');
-    h.classList.add('beat');
-    setTimeout(() => h.classList.remove('beat'), 140);
-  }
+  // ---- hearts: each picture beats on a HeartClock (hearts-fx.js). At first it
+  // follows its own heart; as the bond grows both are drawn into one shared
+  // rhythm, so in sync they beat together even at different bpm. The sound
+  // follows the pictures. The canvas behind them draws the light between them.
+  const clock = new HeartClock();
+  const fx = new HeartFX($('fx'));
+  const finFx = new HeartFX($('finaleFx'));
+  const setFxColours = () => { const c = HeartPalette(document.body.dataset.colour); fx.setColors(c); finFx.setColors({ A: c.A, B: c.A }); };
+  setFxColours();
+  new MutationObserver(setFxColours).observe(document.body, { attributes: true, attributeFilter: ['data-colour'] });
+  clock.onBeat = (k) => {
+    thump(k === 'A' ? -0.7 : 0.7);
+    if (finale && finaleShown) { if (k === 'A') { finaleBeat(); finFx.beat('A'); } return; }
+    fx.beat(k);
+  };
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let burstDone = false, finaleShown = false;
+  requestAnimationFrame(function animateHearts() { // (first frame after setup)
+    requestAnimationFrame(animateHearts);
+    const now = performance.now();
+    const synced = meter.flooded || !!finale;
+    clock.step(now, HeartClock.weight(Math.max(0, Math.min(1, meter.bond)), synced));
+    const ph = guide.on ? breathPhase(guide, net.serverNow()) : null;
+    const size = ph ? ph.size : 0.5;
+    for (const k of ['A', 'B']) {
+      const h = $('heart' + k);
+      const on = live(k);
+      h.classList.toggle('idle', !on);
+      // both hearts breathe with the guide, and beat on the clock
+      h.style.transform = on ? `scale(${((0.96 + 0.06 * size) * (1 + (calm ? 0 : 0.09 * clock.env(k)))).toFixed(4)})` : '';
+    }
+    if (finaleShown) {
+      const c = $('finaleFx').getBoundingClientRect(), hr = $('finaleHeart').getBoundingClientRect();
+      const x = hr.left - c.left + hr.width / 2, y = hr.top - c.top + hr.height / 2;
+      const e = clock.env('A');
+      finFx.frame(now, { A: { x, y, r: hr.width * 0.4, env: e, live: 1 }, B: { x, y, r: hr.width * 0.4, env: e, live: 1 }, bond: 1, breath: 0.5, guideOn: false, together: 1, merged: true, mergeX: x, mergeY: y });
+      return;
+    }
+    const cv = $('fx').getBoundingClientRect();
+    if (!cv.width) return;
+    const at = (k) => { const r = $('heart' + k).parentNode.getBoundingClientRect(); return { x: r.left - cv.left + r.width / 2, y: r.top - cv.top + r.height / 2, r: r.width * 0.36 }; };
+    const a = at('A'), b = at('B');
+    const close = Math.abs(a.x - b.x) < cv.width * 0.06;
+    if (synced && close && !burstDone) { burstDone = true; fx.burst((a.x + b.x) / 2, (a.y + b.y) / 2); }
+    if (!synced) burstDone = false;
+    fx.frame(now, {
+      A: { ...a, env: clock.env('A'), live: clock.h.A.amp }, B: { ...b, env: clock.env('B'), live: clock.h.B.amp },
+      bond: Math.max(0, Math.min(1, meter.bond)), breath: size, guideOn: guide.on, together: clock.together(),
+      merged: synced && close, mergeX: cv.width / 2, mergeY: (a.y + b.y) / 2,
+    });
+  });
 
   const live = (k) => performance.now() - P[k].lastBeat < 3000;
 
@@ -364,14 +409,21 @@
     $('finaleJourney').textContent = g0 != null && g1 != null && g0 - g1 >= 2
       ? `Your heart rates went from ${Math.round(g0)} bpm apart to ${Math.max(0, Math.round(g1))}.`
       : g1 != null ? `Your hearts ended ${Math.max(0, Math.round(g1))} bpm apart, rising and falling together.` : '';
-    el.hidden = false;
-    requestAnimationFrame(() => el.classList.add('on'));
+    // first the two hearts glide together and merge in a burst of light, then the ending
+    const shown = finale;
+    clearTimeout(startFinale.timer);
+    startFinale.timer = setTimeout(() => {
+      if (finale !== shown) return;
+      finaleShown = true;
+      el.hidden = false;
+      requestAnimationFrame(() => el.classList.add('on'));
+    }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : 3600);
     if (rec) rec.event('finish', { seconds: Math.round(finale.ms / 1000) });
     finaleChime();
     if (typeof musicOn !== 'undefined' && musicOn && ambient) ambient.bloom(); // the soundscape swells too
     sendCoach();
   }
-  function hideFinale() { const el = $('finale'); el.classList.remove('on'); el.hidden = true; }
+  function hideFinale() { clearTimeout(startFinale.timer); finaleShown = false; const el = $('finale'); el.classList.remove('on'); el.hidden = true; }
   function finaleBeat() {
     const h = $('finaleHeart');
     h.classList.remove('beat'); void h.offsetWidth; h.classList.add('beat');
@@ -493,6 +545,7 @@
     if (guide.on) {
       const ph = breathPhase(guide, net.serverNow());
       ring.style.transform = `scale(${(0.62 + 0.38 * ph.size).toFixed(3)})`;
+      ring.style.setProperty('--b', ph.size.toFixed(3));
       $('breathtext').textContent = ph.inhale ? 'breathe in' : 'breathe out';
       if (ambient) { // the sound takes ~1 s to swell, so drive it a little ahead of the circle
         const ahead = breathPhase(guide, net.serverNow() + 800);
