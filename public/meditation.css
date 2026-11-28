@@ -324,6 +324,36 @@ button,a,summary { touch-action:manipulation; }
 .handset #tips li .ic { flex:none; width:9px; height:9px; border-radius:50%; background:var(--warn); transform:translateY(-1px); }
 .handset #tips li.ok .ic { background:var(--ok); }
 
+/* finger alignment: four checks, the first failing one says what to do */
+.handset #align { display:none; width:100%; background:var(--card); border-radius:16px; padding:12px 14px 10px; text-align:left; }
+.handset #align.on { display:block; }
+.al-head { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:6px; }
+.al-head b { font:400 19px/1.2 var(--serif); letter-spacing:-.02em; }
+.al-head span { font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
+.handset #align ol { list-style:none; margin:0; padding:0; display:grid; gap:2px; }
+.handset #align li { display:grid; grid-template-columns:22px 1fr; gap:8px; align-items:start; padding:5px 0; font-size:15px; line-height:1.35; transition:opacity .3s; }
+.handset #align li i { width:18px; height:18px; margin-top:1px; border-radius:50%; border:1.5px solid var(--line); display:grid; place-items:center; transition:background .3s, border-color .3s; }
+.handset #align li.ok i { background:var(--ok); border-color:var(--ok); }
+.handset #align li.ok i::after { content:''; width:7px; height:4px; border:2px solid #fff; border-top:0; border-right:0; transform:translateY(-1px) rotate(-45deg); }
+.handset #align li.bad i { border-color:var(--warn); background:color-mix(in srgb,var(--warn) 22%,transparent); animation:wait-dot 1.1s ease-in-out infinite; }
+.handset #align li.todo { opacity:.45; }
+.handset #align li b { font-weight:550; }
+.handset #align li small { display:block; font-size:14px; color:var(--muted); margin-top:2px; }
+.handset #align li small:empty { display:none; }
+.handset #align li.bad small { color:var(--ink); }
+.al-hold { height:4px; border-radius:4px; background:#0000000f; margin-top:8px; overflow:hidden; }
+.al-hold div { height:100%; width:0; background:var(--ok); border-radius:4px; transition:width .3s linear; }
+.handset #align.done { background:color-mix(in srgb,var(--ok) 14%,var(--card)); }
+#alignArrow { position:absolute; left:50%; top:50%; width:36px; height:36px; margin:-18px 0 0 -18px; opacity:0; pointer-events:none; transition:opacity .3s; --rot:0deg; }
+#alignArrow.on { opacity:1; }
+#alignArrow svg { width:100%; height:100%; fill:#fff; filter:drop-shadow(0 1px 6px #000a); }
+#alignArrow[data-side="top"] { --rot:0deg; } #alignArrow[data-side="right"] { --rot:90deg; }
+#alignArrow[data-side="bottom"] { --rot:180deg; } #alignArrow[data-side="left"] { --rot:270deg; }
+#alignArrow { transform:rotate(var(--rot)) translateY(-28%); }
+#alignArrow.on svg { animation:align-nudge 1.2s ease-in-out infinite; }
+@keyframes align-nudge { 0%,100% { transform:translateY(0); } 50% { transform:translateY(-9px); } }
+.duo-on #align { visibility:hidden; display:none; }
+
 .handset .secondary { width:100%; min-height:48px; border:1px solid var(--line); border-radius:14px; background:var(--card); font-size:15px; font-weight:550; }
 .camopts { display:flex; flex-direction:column; align-items:center; }
 .handset .quiet { min-height:44px; padding:8px 12px; border:0; background:none; color:var(--accent); font-size:14px; font-weight:550; }
@@ -565,6 +595,7 @@ button.online-choice:active,.online-choice.picked { transform:scale(.98); border
 .duo-brand small { font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--mist); padding:4px 9px; border:1px solid #ffffff26; border-radius:999px; }
 #duo .iconbtn { color:var(--moon); }
 .duo-stage { position:relative; width:100%; height:min(44vh,92vw); min-height:250px; flex:none; }
+#duoSpark { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 #duoFx { position:absolute; left:-18px; top:-12%; width:calc(100% + 36px); height:114%; pointer-events:none; }
 .duo-heart { position:absolute; left:0; top:0; transform-origin:50% 50%; mix-blend-mode:screen; will-change:transform; transition:opacity .9s, filter .9s; }
 .duo-heart.waiting { opacity:.3; filter:saturate(.35); }

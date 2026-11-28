@@ -143,6 +143,20 @@
       <span id="bpm">--</span>
     </div>
     <div id="bpmunit">BPM</div>
+    <!-- points at the edge of the lens that is still uncovered -->
+    <div id="alignArrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4l7 9h-4.5v7h-5v-7H5z"/></svg></div>
+  </div>
+
+  <!-- finger placement: each check must pass before the pulse counts -->
+  <div id="align" role="status" aria-live="polite">
+    <div class="al-head"><b id="alignTitle">Line up your finger</b><span id="alignCount"></span></div>
+    <ol>
+      <li data-k="cover"><i></i><span><b>Lens fully covered</b><small></small></span></li>
+      <li data-k="light"><i></i><span><b>Light shining through</b><small></small></span></li>
+      <li data-k="press"><i></i><span><b>Gentle, even pressure</b><small></small></span></li>
+      <li data-k="still"><i></i><span><b>Holding still</b><small></small></span></li>
+    </ol>
+    <div class="al-hold"><div id="alignHold"></div></div>
   </div>
 
   <div id="msg" role="status" aria-live="polite"></div>
@@ -178,6 +192,7 @@
   </div>
   <div class="duo-stage" id="duoStage">
     <canvas id="duoFx" aria-hidden="true"></canvas>
+    <canvas id="duoSpark" aria-hidden="true"></canvas>
     <div id="duoRing" aria-hidden="true"><i></i><i></i><i></i></div>
     <div class="duo-heart me" id="duoMe" aria-hidden="true"><img class="heart-art" src="heart-dots.webp" alt=""></div>
     <div class="duo-heart them" id="duoThem" aria-hidden="true"><img class="heart-art" src="heart-dots.webp" alt=""></div>

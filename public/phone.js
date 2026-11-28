@@ -67,10 +67,11 @@
   let lastPreview = 0;
   let haptics = store.get('haptics') !== false; // feel the partner's heartbeat (app only)
 
-  // ---- sound: the partner's heartbeat as a soft "lub-dub", and a chime when
-  // the pair reaches sync. Browsers only allow sound after a tap, so the
-  // audio is switched on by the Start button (or any tap).
-  let soundOn = store.get('sound') !== false;
+  // ---- sound, online sessions only: the partner's heartbeat as a soft
+  // "lub-dub", and a chime when the pair reaches sync. With the big screen the
+  // phone stays silent (the big screen has its own sound). Browsers only allow
+  // sound after a tap, so the audio is switched on by the Start button (or any tap).
+  let soundOn = !!room && store.get('sound') !== false;
   let ac = null;
   function ensureAudio() {
     try {
@@ -80,7 +81,7 @@
       if (navigator.audioSession) navigator.audioSession.type = 'playback';
     } catch (e) {}
   }
-  document.addEventListener('pointerdown', ensureAudio, { once: true });
+  document.addEventListener('pointerdown', () => { if (room) ensureAudio(); }, { once: true });
   function thump() {
     if (!soundOn || !ac) return;
     const t = ac.currentTime;
@@ -117,10 +118,10 @@
   window.HS = Object.assign(window.HS || {}, {
     player, deviceKey, get room() { return room; },
     setRoom(r) { room = r; params.set('room', r); history.replaceState(null, '', '?' + params.toString()); },
-    thump: () => thump(), chime: () => chime(),
     haptic: () => { if (nativeApp && haptics) toApp({ cmd: 'haptic' }); },
     fingerOn: () => !!(stream && finger),
     start: () => { ensureAudio(); showMeasuring(); startCamera(); },
+    thump: () => thump(), chime: () => chime(),
     get started() { return !!stream; },
     guide: null,
   });
@@ -143,15 +144,10 @@
     if (m.type === 'guide') guide = m;
     if (m.type === 'coach') { coach = m; coachAt = performance.now(); renderCoach(); }
     if (m.type === 'replaced') { replaced = true; render(); }
-    // the other player's heartbeat: heard as a soft "lub-dub", and felt as a
-    // vibration in the iPhone app (only while our own finger is on)
-    if (m.type === 'partnerBeat' && stream && finger) {
-      thump();
-      if (nativeApp && haptics) toApp({ cmd: 'haptic' });
-    }
-    // reaching sync: the chime (once)
+    // the other player's heartbeat: felt as a vibration in the iPhone app
+    // (only while our own finger is on)
+    if (m.type === 'partnerBeat' && stream && finger && nativeApp && haptics) toApp({ cmd: 'haptic' });
     if (m.type === 'coach') {
-      if (m.flooded && !wasSynced) chime();
       wasSynced = !!m.flooded;
       // the round was won: keep it in this phone's history (once per round)
       if (m.finale && m.finale.id !== lastFinaleId && window.Summary) {
@@ -333,18 +329,19 @@
     document.body.classList.add('screenlight');
     $('screenlight').textContent = 'Back to rear camera + torch';
   }
-  $('start').onclick = () => { ensureAudio(); showMeasuring(); startCamera(); };
+  $('start').onclick = () => { if (room) ensureAudio(); showMeasuring(); startCamera(); };
 
-  // settings: sound / vibration switches
+  // settings: hear (online only) / feel (iPhone app) the partner's heartbeat
   function renderSoundButtons() {
     $('soundToggle').textContent = `Partner's heartbeat sound: ${soundOn ? 'on' : 'off'}`;
     $('soundToggle').setAttribute('aria-pressed', String(soundOn));
+    $('soundToggle').style.display = room ? '' : 'none'; // with the big screen the phone is silent
     $('hapticToggle').textContent = `Partner's heartbeat vibration: ${haptics ? 'on' : 'off'}`;
     $('hapticToggle').setAttribute('aria-pressed', String(haptics));
     $('hapticToggle').style.display = nativeApp ? '' : 'none'; // vibration needs the iPhone app
   }
-  $('soundToggle').onclick = () => { soundOn = !soundOn; store.set('sound', soundOn); ensureAudio(); if (soundOn) thump(); renderSoundButtons(); };
   $('hapticToggle').onclick = () => { haptics = !haptics; store.set('haptics', haptics); if (haptics) toApp({ cmd: 'haptic' }); renderSoundButtons(); };
+  $('soundToggle').onclick = () => { soundOn = !soundOn; store.set('sound', soundOn); ensureAudio(); if (soundOn) thump(); renderSoundButtons(); };
   renderSoundButtons();
   $('camswitch').style.display = 'none';
   $('camswitch').onclick = () => {
@@ -391,14 +388,24 @@
     gctx.drawImage(video, 0, 0, grab.width, grab.height);
     const px = gctx.getImageData(0, 0, grab.width, grab.height).data;
     let r = 0, g = 0, b = 0, red = 0, sat = 0;
-    const n = px.length / 4;
-    for (let i = 0; i < px.length; i += 4) {
+    const n = px.length / 4, GW = grab.width, GH = grab.height;
+    const open = { top: 0, bottom: 0, left: 0, right: 0 }; // uncovered pixels in each half
+    for (let i = 0, j = 0; i < px.length; i += 4, j++) {
       const pr = px[i], pg = px[i + 1], pb = px[i + 2];
       r += pr; g += pg; b += pb;
       if (pr > 40 && pr > 1.6 * pg && pr > 1.6 * pb) red++; // this pixel looks like lit skin
+      else {
+        const x = j % GW, y = (j / GW) | 0;
+        if (y < GH / 2) open.top++; else open.bottom++;
+        if (x < GW / 2) open.left++; else open.right++;
+      }
       if (pr >= 250) sat++;
     }
     r /= n; g /= n; b /= n;
+    for (const k in open) open[k] /= n / 2;
+    // the front camera is shown mirrored, so its left and right swap on screen
+    if (useScreenLight) [open.left, open.right] = [open.right, open.left];
+    diag.open = open;
     handleFrame(t, r, g, b, red / n, sat / n);
   }
 
@@ -427,6 +434,7 @@
     if (!nowFinger && finger && t - lastFingerSeen > 800) {
       finger = false; diag.fingerSince = null; det.r.reset(); det.g.reset(); live = false;
     }
+    checkAlign(t);
     if (!finger || !nowFinger) { drawWave(); return; }
 
     rawBatch.push([Math.round((t + net.offset) * 10) / 10, +r.toFixed(2), +g.toFixed(2), +b.toFixed(2)]);
@@ -448,7 +456,7 @@
     // "live" = a few clean, regular beats in a row. Until then the big
     // screen isn't fed, so its heart doesn't twitch on a finger still settling
     const d = current();
-    if (!live && beat.bpm && d.quality >= 0.5 && d.ibis.length >= 4) live = true;
+    if (!live && beat.bpm && d.quality >= 0.5 && d.ibis.length >= 4 && alignedFor() >= ALIGN_HOLD) live = true;
     if (live && beat.bpm) {
       if (beat.filled) net.send({ type: 'beat', t: beat.filled + net.offset, bpm: beat.bpm, quality: beat.quality, filled: true }); // repaired missed beat
       net.send({ type: 'beat', t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality });
@@ -460,6 +468,86 @@
 
   function current() { return det[channel]; }
 
+  // ---- finger alignment: four checks, in order, that must all pass (and
+  // stay passing for ALIGN_HOLD) before the pulse counts and the session
+  // starts. Each failing check says what to do about it; only the first
+  // failing one is spelled out, so there's always one clear next step.
+  const ALIGN_HOLD = 1500;
+  const align = { checks: { cover: 'todo', light: 'todo', press: 'todo', still: 'todo' }, hint: '', ok: false, since: null, gap: null };
+  const alignedFor = () => (align.ok && align.since !== null ? performance.timeOrigin + performance.now() - align.since : 0);
+  function gapSide() {
+    // which edge of the picture still shows the room (browser camera only)
+    const o = diag.open;
+    if (!o || diag.coverage > 0.95) return null;
+    const sides = [['top', o.top - o.bottom], ['bottom', o.bottom - o.top], ['left', o.left - o.right], ['right', o.right - o.left]];
+    sides.sort((a, b) => b[1] - a[1]);
+    return sides[0][1] > 0.18 ? sides[0][0] : null;
+  }
+  function checkAlign(t) {
+    const c = align.checks;
+    const lightOn = useScreenLight || torch === 'on';
+    let hint = '';
+    align.gap = null;
+    const fail = (k, h) => { c[k] = 'bad'; if (!hint) hint = h; };
+    for (const k in c) c[k] = 'todo';
+    // 1. the whole lens is covered by the fingertip
+    if (finger) c.cover = 'ok';
+    else if (diag.coverage > 0.15) {
+      align.gap = gapSide();
+      const where = { top: 'up, towards the top of the phone', bottom: 'down a little', left: 'a little to the left', right: 'a little to the right' }[align.gap];
+      fail('cover', where ? `Light is getting in at the ${align.gap} edge. Slide your fingertip ${where}.` : 'Almost: centre the pad of your fingertip over the lens so no room shows.');
+    } else if (diag.brightness < 25) {
+      fail('cover', lightOn ? 'Very dark: you may be pressing too hard. Rest your finger lightly on the lens.' : 'No light behind your finger yet. Cover the lens, and see the light tip below.');
+    } else fail('cover', `Rest the pad of your fingertip over the ${useScreenLight ? 'front camera' : 'back camera'}${useScreenLight ? '' : ', covering the torch too'}.`);
+    // 2. light is coming through the finger (torch / screen light / a lamp)
+    if (c.cover === 'ok') {
+      if (lastRGB[0] < 60 && !lightOn) fail('light', 'Your torch is off. Tap "No torch?" below, or point your finger at a bright lamp.');
+      else if (!useScreenLight && torch !== 'on' && lastRGB[0] < 110) fail('light', 'Slide your finger so it also covers the torch: its light must shine through your fingertip.');
+      else c.light = 'ok';
+    }
+    // 3. pressure: too light lets light leak and blows out the picture; too hard squeezes the blood away
+    if (c.light === 'ok') {
+      if (diag.saturated > 0.4) fail('press', 'Press a touch more firmly, so your whole fingertip touches the glass.');
+      else if (lastRGB[0] < 80) fail('press', 'Ease off a little: pressing hard squeezes the blood out and hides the pulse.');
+      else c.press = 'ok';
+    }
+    // 4. still
+    if (c.press === 'ok') {
+      if (t - diag.movedAt < 1500) fail('still', 'Keep still: rest your hand and the phone on a table or your knee.');
+      else c.still = 'ok';
+    }
+    const ok = c.cover === 'ok' && c.light === 'ok' && c.press === 'ok' && c.still === 'ok';
+    if (ok && !align.ok) align.since = t;
+    if (!ok) align.since = null;
+    align.ok = ok;
+    align.hint = hint;
+  }
+  function renderAlign() {
+    const el = $('align');
+    const show = !!stream && !replaced && !cameraError;
+    el.classList.toggle('on', show);
+    if (!show) return;
+    const held = Math.min(1, alignedFor() / ALIGN_HOLD);
+    const done = align.ok && held >= 1;
+    let n = 0;
+    for (const li of el.querySelectorAll('li')) {
+      const st = align.checks[li.dataset.k]; // checks run in order: at most one is 'bad'
+      if (st === 'ok') n++;
+      li.className = st;
+      const txt = st === 'bad' ? align.hint : '';
+      const sm = li.querySelector('small');
+      if (sm.textContent !== txt) sm.textContent = txt;
+    }
+    el.classList.toggle('done', done);
+    $('alignTitle').textContent = done ? 'Finger lined up ✓' : align.ok ? 'Good, hold it there…' : 'Line up your finger';
+    $('alignCount').textContent = `${n} of 4`;
+    $('alignHold').style.width = (align.ok ? held * 100 : 0).toFixed(0) + '%';
+    // an arrow on the lens towards the uncovered edge
+    const ar = $('alignArrow');
+    ar.classList.toggle('on', !!align.gap);
+    if (align.gap) ar.dataset.side = align.gap;
+  }
+
   // What to tell the person, from what the camera sees. Returns the headline,
   // a few concrete tips, and how the ring should look. The thresholds are
   // first guesses: check them against the recordings from real phones.
@@ -468,7 +556,6 @@
     const now = performance.timeOrigin + performance.now();
     const tips = [];
     const tip = (ic, text, kind = 'warn') => tips.push({ ic, text, kind });
-    const lightOn = useScreenLight || torch === 'on';
     const cam = useScreenLight ? 'front camera' : 'camera and torch';
 
     if (replaced) return { msg: `Another phone joined as player ${player}`, tips: [{ ic: '📱', text: 'This phone has stopped sending. Tap below to use it again.', kind: 'warn' }], ring: 'idle', progress: 0 };
@@ -479,27 +566,16 @@
     }
     if (!stream) return { msg: '', tips: [], ring: 'idle', progress: 0 };
 
+    // placing the finger: the checklist (renderAlign) shows what to fix, one step at a time
     if (!finger) {
-      if (diag.coverage > 0.15) {
-        tip('👆', 'Slide your finger so it covers the whole lens. Part of the circle still shows the room.');
-        if (!useScreenLight) tip('🔦', 'Cover the torch too: the light has to shine through your finger into the camera.');
-        return { msg: 'Almost: cover the whole camera', tips, ring: 'idle', progress: 0 };
-      }
-      if (diag.brightness < 25) {
-        if (lightOn) tip('🤏', 'It\'s very dark: you may be pressing too hard. Touch lightly so light can pass through.');
-        else tip('💡', 'There\'s no light behind your finger. Tap "No torch? Use front camera + screen light" below, or hold your finger towards a bright lamp.');
-        return { msg: 'Too dark to see your pulse', tips, ring: 'idle', progress: 0 };
-      }
-      tip('👆', `Cover the ${cam} with the pad of your fingertip.`, 'ok');
-      if (!useScreenLight && torch !== 'on') tip('💡', 'Your torch didn\'t turn on. Hold your finger towards a bright light, or tap "No torch?" below.');
-      return { msg: `Cover the ${cam}`, tips, ring: 'idle', progress: 0 };
+      if (!useScreenLight && torch !== 'on' && diag.coverage <= 0.15) tip('💡', 'Your torch didn\'t turn on. Hold your finger towards a bright light, or tap "No torch?" below.');
+      return { msg: diag.coverage > 0.15 ? 'Almost: cover the whole camera' : diag.brightness < 25 ? 'Too dark to see your pulse' : `Cover the ${cam}`, tips, ring: 'idle', progress: 0, hint: align.hint };
     }
+    if (!align.ok && !live) return { msg: 'Adjust your finger', tips, ring: 'idle', progress: 0, hint: align.hint };
 
-    // a finger is on: what could make the pulse hard to read?
+    // lined up: what else could make the pulse hard to read?
     const fingerFor = diag.fingerSince ? now - diag.fingerSince : 0;
     if (now - diag.movedAt < 1500) tip('✋', 'You moved. Rest your hand and phone on a table and keep still.');
-    if (diag.saturated > 0.4) tip('☀️', 'Too much light: press a little more firmly so your whole fingertip touches the glass.');
-    else if (lastRGB[0] < 80) tip('🤏', 'Quite dark: you may be pressing too hard. Ease off, so blood can flow.');
     if (fingerFor > 4000 && d.amp < d.minAmp) tip('〰️', 'The pulse is too faint to see. Press slightly firmer, and make sure the torch is under your fingertip.');
     if (!d.bpm && fingerFor > 8000) {
       tip('🔥', 'Cold fingers give a weak pulse: rub your hands together and try again.');
@@ -512,7 +588,7 @@
 
     const found = Math.min(1, d.ibis.length / 4); // how far along finding the pulse is
     if (!settled) {
-      if (!tips.length) tip('⏳', 'Keep still: it takes about 10 seconds.', 'ok');
+      if (!tips.length) tip('⏳', alignedFor() < ALIGN_HOLD ? 'Lined up. Hold it there…' : 'Keep still: it takes about 10 seconds.', 'ok');
       return { msg: 'Finding your pulse…', tips, ring: 'finding', progress: Math.max(0.06, found) };
     }
     if (d.quality < 0.4) return { msg: 'Hold still…', tips, ring: 'bad', progress: 1 };
@@ -531,7 +607,8 @@
     $('msg').textContent = a.msg;
     const html = a.tips.slice(0, 3).map((t) => `<li class="${t.kind}"><span class="ic" aria-hidden="true"></span><span>${t.text}</span></li>`).join('');
     if (html !== lastTipsHtml) { $('tips').innerHTML = html; lastTipsHtml = html; } // don't flicker
-    if (room) emit('advice', { msg: a.msg, tip: a.tips[0] ? a.tips[0].text : '', ring: a.ring, finger, live, bpm: finger && d.bpm ? d.bpm : null });
+    renderAlign();
+    if (room) emit('advice', { msg: a.msg, tip: a.hint || (a.tips[0] ? a.tips[0].text : ''), aligned: align.ok, ring: a.ring, finger, live, bpm: finger && d.bpm ? d.bpm : null });
     const fg = $('ringfg');
     fg.style.stroke = RING_COLOURS[a.ring];
     fg.style.strokeDashoffset = (CIRC * (1 - a.progress)).toFixed(1);
