@@ -86,6 +86,7 @@
       this.rhythmStrength = 0; // 0..1: how strongly the signal repeats
       this.lastRhythmT = 0;
       this.shownBpm = null;  // the rate actually shown, after the jump guard
+      this.candidateBpm = null; // first estimate, waiting for a second to agree
       this.pendingBpm = null; // a big jump we're waiting to confirm
       this.lastT = 0;
     }
@@ -243,7 +244,9 @@
       const sm = gaussSmooth(x, 0.06 * fs);
       let e0 = 0; for (let i = 0; i < n; i++) { x[i] = -sm[i]; e0 += x[i] * x[i]; }
       if (e0 <= 0) return;
-      const lagMin = Math.round(0.33 * fs), lagMax = Math.min(Math.round(1.5 * fs), n - 10);
+      // search 45-180 bpm. (Below 45 is very rare for someone sitting down,
+      // and slow drift on a weak signal masquerades as a rhythm down there.)
+      const lagMin = Math.round(0.33 * fs), lagMax = Math.min(Math.round(1.333 * fs), n - 10);
       // average over the overlapping part only (dividing every shift by the
       // same total would favour short shifts and read the rate too high)
       const ac = [];
@@ -264,6 +267,17 @@
         const isPeak = cb > 0 && ac[cb] >= ac[cb - 1] && ac[cb] >= ac[cb + 1];
         if (isPeak && cv0 > 0.5 * bestV && cv0 > 0.1) { best = cb; bestV = cv0; break; }
       }
+      // A real rhythm shows up as a PEAK in the match score. If the best
+      // score sits at the very edge of the range (slowest/fastest allowed),
+      // the signal is just drifting, not repeating: no answer. (Before this,
+      // a drifting signal read as exactly 40 bpm, the slowest allowed.)
+      if (best <= lagMin || best >= lagMax || !(ac[best] > ac[best - 1] && ac[best] >= ac[best + 1])) return;
+      // ...and a real heartbeat makes the score dip clearly BETWEEN beats
+      // (half a beat out of step = a poor match) before peaking again; slow
+      // drift only gives gentle bumps. Require a clear dip (prominence).
+      let dip = Infinity;
+      for (let L = 1; L < best; L++) dip = Math.min(dip, ac[L]);
+      if (ac[best] - dip < 0.3) return;
       const pa = ac[best - 1], pb = ac[best], pc = ac[best + 1];
       const cv = pa - 2 * pb + pc;
       const sh = cv < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (pa - pc) / cv)) : 0;
@@ -279,22 +293,36 @@
     //  2. jump guard: a sudden change of more than 20% is only shown once it
     //     has lasted 3 s (real heart rates don't jump like that; glitches do)
     _chooseBpm() {
-      let c = null;
+      let c = null, fresh = false; // fresh = a new measurement, not a held value
       const now0 = this.lastT;
-      if (this.rhythmBpm && this.rhythmStrength >= 0.25 && this.amp >= this.minAmp) {
-        c = this.rhythmBpm; this.rhythmGoodAt = now0;
-      } else if (this.shownBpm && now0 - (this.rhythmGoodAt || 0) < 5000) {
-        c = this.shownBpm; // brief weak patch: hold the last good rhythm reading
-      } else if (this.ibiBpm && this.quality > 0.4) c = this.ibiBpm; // no rhythm yet / for a while
+      // slow readings (< 55 bpm) need a clearer rhythm before they're believed
+      const needStrength = this.rhythmBpm && this.rhythmBpm < 55 ? 0.4 : 0.25;
+      if (this.rhythmBpm && this.rhythmStrength >= needStrength && this.amp >= this.minAmp) {
+        c = this.rhythmBpm; fresh = true; this.rhythmGoodAt = now0;
+      } else if (this.shownBpm && now0 - (this.rhythmGoodAt || 0) < 3000) {
+        c = this.shownBpm; // brief weak patch (< 3 s): hold the last good rhythm reading
+      } else if (this.ibiBpm && this.ibiBpm >= 45 && this.quality > (this.ibiBpm < 55 ? 0.6 : 0.4)) { c = this.ibiBpm; fresh = true; } // no rhythm yet / for a while (same 45 bpm floor)
       const now = this.lastT;
       if (c === null) {
         // nothing to go on right now: keep showing the last rate for up to 3 s
         // (brief dropouts are common), then blank it
-        if (this.shownBpm && now - (this.shownAt || 0) < 3000) { this.bpm = this.shownBpm; return; }
+        if (this.shownBpm && now - (this.shownAt || 0) < 2000) { this.bpm = this.shownBpm; return; }
         this.bpm = this.shownBpm = null; this.pendingBpm = null; return;
       }
       this.shownAt = now;
-      if (!this.shownBpm || Math.abs(c / this.shownBpm - 1) <= 0.2) {
+      if (this.shownBpm && now - (this.confirmedAt || 0) > 6000) {
+        // nothing has agreed with the shown number for 6 s: it's stale, start over
+        this.shownBpm = null; this.pendingBpm = null;
+      }
+      if (!this.shownBpm) {
+        // nothing shown yet: only start showing once two fresh estimates in a
+        // row agree (within 10%), so one stray estimate is never shown or held
+        if (!fresh) { this.bpm = null; return; }
+        if (this.candidateBpm && Math.abs(c / this.candidateBpm - 1) <= 0.1) {
+          this.shownBpm = c; this.confirmedAt = now; this.candidateBpm = null; this.pendingBpm = null;
+        } else this.candidateBpm = c;
+      } else if (Math.abs(c / this.shownBpm - 1) <= 0.2) {
+        if (fresh) this.confirmedAt = now; // a new measurement agrees with what's shown
         this.shownBpm = c; this.pendingBpm = null;
       } else if (!this.pendingBpm || Math.abs(c / this.pendingBpm.bpm - 1) > 0.15) {
         this.pendingBpm = { bpm: c, since: now }; // a big jump: wait and see
