@@ -121,3 +121,4 @@ There are two ways to be in sync, and the bond takes whichever is stronger.
 - [ ] Re-run on real phones (two people) to confirm
 - [ ] C: analyse a two-person recording from /recordings
 - [x] Optional sync scoring (mode 'trend', `?mode=trend`; the default stays 'classic' so different resting rates can still reach sync): bond = 45% 'closer' (average heart rates close, or closer than at the start) + 55% 'together' (heart rates rise and fall at the same time by a similar proportion, up to 2 s lag). Needs both to reach IN SYNC.
+- [x] Ending: reaching IN SYNC finishes the attempt. Score freezes, full-screen ending (red flood, merged beating heart, 'A & B synced in X', how far the heart rates came, chime even with sound off), phones show 'You synced in X'. Timer starts when both pulses are found. N / click to play again

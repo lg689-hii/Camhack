@@ -50,6 +50,9 @@
   const autoGuide = params.get('autoguide') !== '0';
   let guideTurnedOff = false; // someone pressed G to switch it off: don't switch it back on
   let bothLiveSince = null;
+  // ---- the ending: reaching sync finishes the attempt ----
+  let attemptStart = null; // when both pulses were first found (performance.now())
+  let finale = null;       // set once in sync: { ms, gap0, gapEnd }
 
   // per-breath feedback: for each finished breath of the guide, did each
   // person's heart follow it? (see Bond.breathFollow)
@@ -109,6 +112,7 @@
     p.bpm = bpm; p.quality = quality; p.lastBeat = performance.now();
     pulse(who);
     thump(who === 'A' ? -0.7 : 0.7);
+    if (finale) { finaleBeat(); return; } // finished: keep the merged heart beating, nothing else
     meter.beat(who, t);
     if (rec) rec.beat(who, t, bpm, quality);
     render();
@@ -126,9 +130,10 @@
   // if either heart goes quiet (finger lifted), the bond fades
   setInterval(() => {
     for (const k of ['A', 'B']) if (!live(k)) $('heart' + k).classList.add('idle');
-    meter.tick(live('A'), live('B'));
+    if (!finale) meter.tick(live('A'), live('B'));
     const both = live('A') && live('B');
     bothLiveSince = both ? (bothLiveSince ?? performance.now()) : null;
+    if (both && attemptStart === null && !finale) attemptStart = performance.now();
     // start the guide by itself once both hearts have been steady for 3 s
     if (autoGuide && !guide.on && !guideTurnedOff && both && performance.now() - bothLiveSince > 3000) setGuide(true, guide.rate);
     judgeBreaths();
@@ -173,6 +178,11 @@
   // what to tell the players right now: one line for the big screen and one
   // for each phone. Also says WHY the bond isn't moving.
   function coach() {
+    if (finale) {
+      const t = fmtTime(finale.ms);
+      return { stage: 3, main: `A & B synced in ${t}`, sub: 'Press N to play again', pct: 100,
+        per: { A: `You synced in ${t} ❤`, B: `You synced in ${t} ❤` } };
+    }
     const pct = Math.round(Math.max(0, Math.min(1, meter.bond)) * 100);
     const L = meter.last;
     const lv = { A: live('A'), B: live('B') };
@@ -242,7 +252,7 @@
   let lastCoachSent = '', lastCoachAt = 0;
   function sendCoach() {
     const c = coach();
-    const msg = { type: 'coach', bond: c.pct, stage: c.stage, flooded: meter.flooded,
+    const msg = { type: 'coach', bond: c.pct, stage: c.stage, flooded: meter.flooded || !!finale,
       A: { text: c.per.A, breaths: breaths.A }, B: { text: c.per.B, breaths: breaths.B } };
     const s = JSON.stringify(msg);
     if (s === lastCoachSent && performance.now() - lastCoachAt < 2000) return;
@@ -319,11 +329,54 @@
       `breath ${f(L.breath)} = heart-rate correlation C ${f(L.C)}   raw ${f(L.raw)}   shared ${((L.spanMs || 0) / 1000).toFixed(0)} s, wobble ${f(L.wobbleA)} / ${f(L.wobbleB)} bpm\n` +
       `clock rtt ${net.rtt ?? '-'} ms · guide ${guide.on ? guide.rate + '/min' : 'off'} · sound ${soundOn ? 'on' : 'off'}${sim ? ' · SIM' : ''}`;
 
-    $('flood').classList.toggle('on', meter.flooded);
-    if (meter.flooded && !wasFlooded) { chime(); if (musicOn && ambient) ambient.bloom(); }
+    if (meter.flooded && !finale) startFinale();
+    if (finale) { $('bond').textContent = 'In sync'; $('fill').style.width = '100%'; }
+    document.body.classList.toggle('synced', meter.flooded || !!finale);
+    $('flood').classList.toggle('on', meter.flooded || !!finale);
+    if (meter.flooded && !wasFlooded && !finale) { chime(); if (musicOn && ambient) ambient.bloom(); }
     if (rec && meter.flooded !== wasFlooded) rec.event(meter.flooded ? 'sync' : 'unsync', { bond: Math.round(meter.bond * 100) / 100 });
     wasFlooded = meter.flooded;
   }
+
+  // ---- the ending ----
+  function fmtTime(ms) {
+    const s = Math.max(1, Math.round(ms / 1000));
+    return s < 60 ? `${s} seconds` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
+  }
+  function startFinale() {
+    const L = meter.last;
+    finale = { ms: performance.now() - (attemptStart ?? performance.now()), gap0: meter.gap0, gapEnd: L.gap ?? null };
+    const el = $('finale');
+    $('finaleTime').textContent = 'in ' + fmtTime(finale.ms);
+    const g0 = finale.gap0, g1 = finale.gapEnd;
+    $('finaleJourney').textContent = g0 != null && g1 != null && g0 - g1 >= 2
+      ? `Your heart rates went from ${Math.round(g0)} bpm apart to ${Math.max(0, Math.round(g1))}.`
+      : g1 != null ? `Your hearts ended ${Math.max(0, Math.round(g1))} bpm apart, rising and falling together.` : '';
+    el.hidden = false;
+    requestAnimationFrame(() => el.classList.add('on'));
+    if (rec) rec.event('finish', { seconds: Math.round(finale.ms / 1000) });
+    finaleChime();
+    if (typeof musicOn !== 'undefined' && musicOn && ambient) ambient.bloom(); // the soundscape swells too
+    sendCoach();
+  }
+  function hideFinale() { const el = $('finale'); el.classList.remove('on'); el.hidden = true; }
+  function finaleBeat() {
+    const h = $('finaleHeart');
+    h.classList.remove('beat'); void h.offsetWidth; h.classList.add('beat');
+  }
+  // the ending chime plays even with the heartbeat sound off; browsers only
+  // allow sound after the page has been clicked or a key pressed, so get the
+  // audio ready on the first interaction
+  function ensureAudio() {
+    try { if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) {}
+  }
+  document.addEventListener('pointerdown', ensureAudio, { once: true });
+  document.addEventListener('keydown', ensureAudio, { once: true });
+  function finaleChime() {
+    if (!ac) return;
+    const was = soundOn; soundOn = true; chime(); soundOn = was;
+  }
+  document.getElementById('finale').addEventListener('click', () => { round++; net.send({ type: 'mark', label: `round ${round}` }); resetRound(); render(); });
 
   function esc(t) { return String(t).replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch])); }
   let msTimer = null;
@@ -337,6 +390,7 @@
     endRun('reset');
     resetSettle();
     meter.reset(); wasFlooded = false; reached.clear();
+    finale = null; attemptStart = null; hideFinale();
     breaths.A = []; breaths.B = []; lastTogether = 0; lastResult = { A: null, B: null };
   }
 
