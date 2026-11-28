@@ -251,7 +251,7 @@ body.immersive.rhythm .stage { max-width:calc((100dvh - 400px) / .62); }
   .immersive .stage { max-width:none; }
 }
 @media (prefers-reduced-motion:reduce) {
-  .heart.idle { animation:none; } .heart.beat,.handset #heart.beat,.handset #lens.beat { transform:none; }
+  .heart.idle { animation:none; } .heart.beat,.handset #lens.beat { transform:none; }
   .heart-slot,.heart,#flood { transition:none; } #breathring { transform:none !important; }
 }
 .immersive dialog { --paper:#f5f3eb; --ink:#27392f; --muted:#57665b; --line:#c8cdc0; --accent:#365442; --card:#eceee4; }
@@ -310,8 +310,6 @@ button,a,summary { touch-action:manipulation; }
 .handset #video.mirror { transform:scaleX(-1); }
 .handset #readout { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; gap:4px; color:#fff; text-shadow:0 1px 10px rgba(0,0,0,.45); pointer-events:none; }
 .handset #bpm { font:300 clamp(60px,20vw,88px)/1 "DM Sans",system-ui,sans-serif; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
-.handset #heart { width:44px; height:48px; mix-blend-mode:screen; transition:transform .08s; }
-.handset #heart.beat { transform:scale(1.3); }
 .handset #bpmunit { position:absolute; bottom:23%; left:0; right:0; font-size:12px; font-weight:600; letter-spacing:.2em; color:#fff; opacity:.8; text-shadow:0 1px 6px rgba(0,0,0,.5); }
 
 .handset #msg { font:400 25px/1.2 var(--serif); letter-spacing:-.025em; min-height:1.2em; }
@@ -433,3 +431,46 @@ dialog { border-radius:18px; }
   .welcome-copy h1 br,.welcome-copy br.wide { display:none; }
 }
 @media (prefers-reduced-motion:reduce) { #welcome::before { animation:none; } #welcome,.welcoming #welcome { transition:none; } }
+
+/* ---------- phone title page + QR scanner ---------- */
+.handset #welcome { display:none; }
+.handset.welcoming { background:var(--night); color:var(--moon); }
+.handset.welcoming .appbar,.handset.welcoming .screen,.handset.welcoming .actionbar { display:none; }
+.handset.welcoming #welcome { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; min-height:100dvh; text-align:center; position:relative; isolation:isolate; overflow:hidden;
+  padding:calc(28px + var(--st)) max(24px,env(safe-area-inset-right)) calc(24px + var(--sb)) max(24px,env(safe-area-inset-left)); }
+.handset #welcome::before { content:''; position:absolute; left:50%; top:30%; width:150vw; aspect-ratio:1; z-index:-1; border-radius:50%; pointer-events:none;
+  background:radial-gradient(circle, #efad6724, transparent 62%); transform:translate(-50%,-50%) scale(.8); animation:welcome-breathe 10s ease-in-out infinite; }
+.welcome-mark { width:min(52vw,220px); height:auto; margin-bottom:10px; }
+.handset .welcome-brand { font:italic 20px var(--serif); letter-spacing:-.04em; color:var(--mist); }
+.handset #welcome h1 { margin:0; font:400 clamp(40px,12vw,58px)/.98 var(--serif); letter-spacing:-.055em; }
+.handset #welcome h1 em { display:block; color:#f3c58f; }
+.handset #welcome > p { margin:0; max-width:30ch; font:18px/1.45 var(--serif); color:var(--mist); }
+.welcome-actions { width:100%; max-width:400px; display:flex; flex-direction:column; align-items:center; gap:12px; margin-top:14px; }
+.handset button.big.light { display:flex; align-items:center; justify-content:center; gap:10px; background:var(--moon); color:var(--night); box-shadow:0 10px 30px #00000040; }
+.welcome-hint { margin:0; font-size:14px; color:var(--mist); }
+.welcome-or { margin:0; display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:6px; font-size:14px; color:var(--mist); }
+.welcome-or button { min-width:44px; min-height:40px; margin:0 2px; padding:0 12px; border:1px solid #ffffff33; border-radius:999px; background:none; color:var(--moon); font-weight:600; }
+
+#scanner { position:fixed; inset:0; z-index:60; background:#000; color:#fff; }
+#scanner[hidden] { display:none; }
+#scanvideo { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.finder { position:absolute; left:50%; top:42%; width:min(68vw,300px); aspect-ratio:1; transform:translate(-50%,-50%); border-radius:28px; box-shadow:0 0 0 100vmax #0000008c; transition:box-shadow .3s; }
+.finder i { position:absolute; width:44px; height:44px; border:4px solid var(--moon); transition:border-color .3s; }
+.finder i:nth-child(1) { top:0; left:0; border-right:0; border-bottom:0; border-top-left-radius:28px; }
+.finder i:nth-child(2) { top:0; right:0; border-left:0; border-bottom:0; border-top-right-radius:28px; }
+.finder i:nth-child(3) { bottom:0; left:0; border-right:0; border-top:0; border-bottom-left-radius:28px; }
+.finder i:nth-child(4) { bottom:0; right:0; border-left:0; border-top:0; border-bottom-right-radius:28px; }
+#scanner.found .finder i { border-color:#abe5a6; }
+.scanbar { position:absolute; left:0; right:0; bottom:0; display:flex; flex-direction:column; align-items:center; gap:12px; text-align:center;
+  padding:24px max(24px,env(safe-area-inset-right)) calc(20px + var(--sb)) max(24px,env(safe-area-inset-left)); }
+#scanmsg { margin:0; max-width:30ch; font:20px/1.3 var(--serif); }
+#scanner.found #scanmsg { color:#abe5a6; }
+#scanner .secondary { max-width:400px; background:#ffffff1f; border-color:#ffffff33; color:#fff; }
+@media (prefers-reduced-motion:reduce) { .handset #welcome::before { animation:none; } }
+
+/* the big-screen page opened on a phone: scan the real big screen instead of showing codes */
+.welcome-scan { display:none; }
+@media (max-width:700px) and (pointer:coarse) {
+  .welcome-pair { display:none; }
+  #welcome .welcome-scan { display:flex; align-items:center; justify-content:center; gap:10px; width:100%; max-width:400px; min-height:56px; border-radius:16px; background:var(--moon); color:var(--night); font-size:17px; font-weight:600; text-decoration:none; }
+}

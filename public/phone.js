@@ -227,8 +227,8 @@
 
   function onBeat(beat) {
     diag.lastBeatAt = beat.t;
-    $('heart').classList.add('beat'); $('lens').classList.add('beat');
-    setTimeout(() => { $('heart').classList.remove('beat'); $('lens').classList.remove('beat'); }, 120);
+    $('lens').classList.add('beat');
+    setTimeout(() => { $('lens').classList.remove('beat'); }, 120);
     // "live" = a few clean, regular beats in a row. Until then the big
     // screen isn't fed, so its heart doesn't twitch on a finger still settling
     const d = current();
