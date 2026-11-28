@@ -1,17 +1,11 @@
 // bond.js — how "in sync" two hearts are, from their beat timestamps.
 // Works in the browser (window.Bond) and in Node.
 //
-// There are two ways to be in sync, and the bond takes whichever is stronger:
+// Mode 'classic' (the default) scores how well the two heart rates MOVE
+// TOGETHER, plus a small bonus for heart rates that are similar:
 //
-//  1. TEMPO: the hearts beat at the same rate, ideally locked in step.
-//       R   = exp(-|fA - fB| / sigma)          rate match (bpm), 1 = same rate
-//       PLV = | mean_k exp(i * phiA(tB_k)) |   phase locking: at each of B's
-//             beats, where is A within its own beat cycle (0..2pi)? If that
-//             stays constant, PLV -> 1; if it wanders, PLV -> 0.
-//       tempo = wR * R + wP * PLV
-//
-//  2. BREATH: the heart rates rise and fall TOGETHER. Heart rate goes up on
-//     every in-breath and down on every out-breath (respiratory sinus
+//  1. TOGETHER (breath): the heart rates rise and fall TOGETHER. Heart rate goes
+//     up on every in-breath and down on every out-breath (respiratory sinus
 //     arrhythmia), so two people breathing together get matching wobbles in
 //     heart rate even if their resting rates are 10 bpm apart.
 //       C      = correlation of the two heart-rate curves over the last ~30 s,
@@ -19,10 +13,18 @@
 //                breath with its own delay, so "parallel" waves may be shifted)
 //       breath = clamp(C / cFull, 0, 1)        cFull: the correlation that counts as perfect
 //
-//   raw = max(tempo, breath)
+//  2. SIMILAR (rate): a small bonus when the average heart rates are close.
+//       rate   = exp(-|fA - fB| / sigmaRate)   1 = same rate, 0.37 at sigmaRate bpm apart
 //
-// That is mode 'classic', the default: two hearts at different rates count as
-// in sync when their waves rise and fall together. Optional mode 'trend'
+//   raw = (1 - wRate) * breath + wRate * rate
+//
+//   With wRate = 0.1 and "in sync" at 0.9, a perfect breath match reaches sync
+//   at ANY gap in heart rate; similar rates only make it a little easier.
+//   R (rate match, sigma) and PLV (beat-to-beat phase lock) are still worked
+//   out for the rhythm panel, but they are not part of the score: two separate
+//   hearts don't lock beat for beat, and at close rates PLV is high by chance.
+//
+// Optional mode 'trend'
 // (?mode=trend) is stricter and needs BOTH parts:
 //
 //  1. COMING TOGETHER (conv): are the average heart rates close, or at least
@@ -45,8 +47,10 @@
   'use strict';
 
   const DEFAULTS = {
-    sigma: 4,        // bpm: how forgiving the rate match is
-    wR: 0.6,         // tempo = wR*R + wP*PLV
+    wRate: 0.1,      // raw = (1-wRate)*breath + wRate*rate: the share of the score for similar heart rates
+    sigmaRate: 10,   // bpm: how forgiving that bonus is (37% at 10 bpm apart)
+    sigma: 4,        // bpm: rate match R for the rhythm panel (not scored)
+    wR: 0.6,         // rhythm panel only: tempo = wR*R + wP*PLV
     wP: 0.4,
     windowMs: 30000, // breath: how much heart-rate history to correlate
     minOverlapMs: 10000, // breath: need at least this much shared history
@@ -280,7 +284,9 @@
       // keep R/PLV for the display's rhythm picture, but score the trend way
       return computeTrend(beatsA, beatsB, o, out);
     }
+    // rhythm panel picture only (not scored)
     out.tempo = out.PLV === null ? o.wR * out.R : o.wR * out.R + o.wP * out.PLV;
+    out.rate = Math.exp(-Math.abs(fA - fB) / o.sigmaRate);
     if (o.useBreath) {
       const coh = hrCoherence(beatsA, beatsB, o);
       if (coh) { out.spanMs = coh.spanMs; out.wobbleA = coh.wobbleA; out.wobbleB = coh.wobbleB; out.lagMs = coh.lagMs ?? null; }
@@ -289,7 +295,8 @@
         out.breath = Math.max(0, Math.min(1, coh.C / o.cFull));
       }
     }
-    out.raw = Math.max(out.tempo, out.breath ?? 0);
+    const w = Math.max(0, Math.min(1, o.wRate));
+    out.raw = (1 - w) * (out.breath ?? 0) + w * out.rate;
     return out;
   }
 

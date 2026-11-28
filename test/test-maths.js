@@ -138,21 +138,23 @@ function train(bpm, seconds, offsetMs = 0, jitter = 15) {
   return out;
 }
 
+// (the later tests were tuned on this exact random sequence: these blocks
+// use their own, then the sequence carries on as before)
+const seedBefore = seed;
 {
-  const A = train(70, 20), B = train(70, 20, 200);
+  // steady hearts at the same rate: no breathing to match, so only the small
+  // similar-rate bonus counts (it can never reach sync on its own)
+  const A = train(70, 45), B = train(70, 45, 200);
   const r = computeBond(A, B, { mode: 'classic' });
-  check('classic: same rate, fixed lag: bond high', r.raw > 0.85, `raw=${r.raw.toFixed(2)} R=${r.R.toFixed(2)} PLV=${r.PLV?.toFixed(2)}`);
+  check('classic: same rate, no breathing: only the small rate bonus', r.raw <= 0.1 + 1e-9 && r.raw > 0.09, `raw=${r.raw.toFixed(3)} rate=${r.rate.toFixed(2)} PLV=${r.PLV?.toFixed(2)}`);
 }
 {
-  const A = train(70, 20), B = train(80, 20);
+  const A = train(70, 45), B = train(85, 45);
   const r = computeBond(A, B, { mode: 'classic' });
-  check('classic: 10 bpm apart: bond low', r.raw < 0.35, `raw=${r.raw.toFixed(2)} R=${r.R.toFixed(2)} PLV=${r.PLV?.toFixed(2)}`);
+  check('classic: 15 bpm apart, no breathing: bond low', r.raw < 0.1, `raw=${r.raw.toFixed(3)} rate=${r.rate.toFixed(2)}`);
 }
-{
-  const A = train(70, 20), B = train(72, 20);
-  const r = computeBond(A, B, { mode: 'classic' });
-  check('classic: 2 bpm apart: bond in between', r.raw > 0.3 && r.raw < 0.85, `raw=${r.raw.toFixed(2)} R=${r.R.toFixed(2)} PLV=${r.PLV?.toFixed(2)}`);
-}
+seed = seedBefore;
+for (const [a, b, off] of [[70, 70, 200], [70, 80, 0], [70, 72, 0]]) { train(a, 20); train(b, 20, off); }
 
 // ---- breathing together (heart-rate wobbles that rise and fall together) ----
 // Beat train whose heart rate wobbles with breathing (respiratory sinus
@@ -170,7 +172,16 @@ function breathing(base, amp, periodS, phase0, seconds, jitter = 15) {
 {
   const A = breathing(66, 5, 10, 0, 45), B = breathing(78, 5, 10, 0, 45);
   const r = computeBond(A, B, { mode: 'classic' });
-  check('classic: breathing together, rates 12 bpm apart: bond high', r.raw > 0.85 && r.C > 0.8, `raw=${r.raw.toFixed(2)} tempo=${r.tempo.toFixed(2)} C=${r.C?.toFixed(2)}`);
+  check('classic: breathing together, rates 12 bpm apart: bond high', r.raw > 0.9 && r.C > 0.8, `raw=${r.raw.toFixed(2)} rate=${r.rate.toFixed(2)} C=${r.C?.toFixed(2)}`);
+}
+{
+  // perfectly matched breathing reaches sync whatever the gap in heart rate
+  const A = breathing(60, 5, 10, 0, 45), B = breathing(95, 5, 10, 0, 45);
+  const r = computeBond(A, B, { mode: 'classic' });
+  check('classic: breathing together, 35 bpm apart: still reaches 0.9', r.raw >= 0.9, `raw=${r.raw.toFixed(3)} rate=${r.rate.toFixed(2)} C=${r.C?.toFixed(2)}`);
+  const A2 = breathing(70, 5, 10, 0, 45), B2 = breathing(72, 5, 10, 0, 45);
+  const r2 = computeBond(A2, B2, { mode: 'classic' });
+  check('classic: similar rates add a little', r2.raw > r.raw && r2.raw - r.raw <= 0.1, `2 bpm apart ${r2.raw.toFixed(3)} vs 35 bpm apart ${r.raw.toFixed(3)}`);
 }
 {
   // same breathing, but B's heart reacts 1.2 s later than A's (a 10 s breath):

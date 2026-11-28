@@ -149,7 +149,9 @@
     evalCycle++;
   }
 
+  const settleOn = params.get('pl') === '1'; // off by default (see display.js)
   function updateSettle(both) {
+    if (!settleOn) { meter.opts.settle = 0; return; }
     if (!both) { if (settle.since !== null || settle.w) resetSettle(); meter.opts.settle = 0; return; }
     settle.since ??= performance.now();
     if (!settle.locked && (meter.last.ph0 ?? 0) >= 0.7) settle.locked = true;

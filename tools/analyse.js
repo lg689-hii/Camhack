@@ -6,7 +6,7 @@
 //   node tools/analyse.js recordings/<file>.jsonl --every=2      print a line every 2 s (default 5)
 //   node tools/analyse.js recordings/<file>.jsonl --round=2      only round 2 (rounds are marked with N on the display)
 //
-// Settings: sigma, wR, wP, cFull, minWobble, window (s), maxLag (s), breath=0, rate, on, off, fade (see public/bond.js)
+// Settings: wRate, sigmaRate, cFull, minWobble, window (s), maxLag (s), breath=0, rate, on, off, fade (see public/bond.js)
 const fs = require('fs');
 const { BondMeter } = require('../public/bond.js');
 const { PPGDetector } = require('../public/ppg.js');
@@ -18,7 +18,7 @@ const flags = {};
 for (const a of args) if (a.startsWith('--')) { const [k, v] = a.slice(2).split('='); flags[k] = v === undefined ? true : v; }
 
 const opts = {};
-for (const k of ['sigma', 'wR', 'wP', 'cFull', 'minWobble', 'rate', 'on', 'off', 'fade']) if (k in flags) opts[k] = Number(flags[k]);
+for (const k of ['wRate', 'sigmaRate', 'sigma', 'wR', 'wP', 'cFull', 'minWobble', 'rate', 'on', 'off', 'fade']) if (k in flags) opts[k] = Number(flags[k]);
 if ('window' in flags) opts.windowMs = Number(flags.window) * 1000;
 if ('maxLag' in flags) opts.maxLagMs = Number(flags.maxLag) * 1000;   // --maxLag=0: compare the waves at the same moment only
 if (flags.breath === '0') opts.useBreath = false;
@@ -82,7 +82,7 @@ rounds.forEach((round, i) => {
   const t0 = events[0][1], tEnd = events[events.length - 1][1];
   let nextTick = t0 + 250, nextPrint = t0, ei = 0;
   let peak = 0, floodAt = null, floodMs = 0;
-  console.log('   time  bpm A  bpm B |  tempo (R    PLV) | breath (C)   |  raw  | bond');
+  console.log('   time  bpm A  bpm B |  rate (PLV) | together (C) |  raw  | bond');
   for (let t = t0; t <= tEnd + 250; t = nextTick, nextTick += 250) {
     while (ei < events.length && events[ei][1] <= t) {
       const [who, bt] = events[ei++];
@@ -94,7 +94,7 @@ rounds.forEach((round, i) => {
     if (t >= nextPrint) {
       nextPrint += every;
       const L = meter.last;
-      console.log(`${((t - t0) / 1000).toFixed(0).padStart(5)}s  ${f(L.fA, 0).padStart(5)}  ${f(L.fB, 0).padStart(5)} | ${f(L.tempo)} (${f(L.R)} ${f(L.PLV)}) | ${f(L.breath)} (${f(L.C)}) | ${f(L.raw)}  | ${bar(meter.bond)} ${(meter.bond * 100).toFixed(0).padStart(3)}%${meter.flooded ? '  IN SYNC' : ''}`);
+      console.log(`${((t - t0) / 1000).toFixed(0).padStart(5)}s  ${f(L.fA, 0).padStart(5)}  ${f(L.fB, 0).padStart(5)} | ${f(L.mode === 'trend' ? L.tempo : L.rate)} (${f(L.PLV)}) | ${f(L.breath)} (${f(L.C)}) | ${f(L.raw)}  | ${bar(meter.bond)} ${(meter.bond * 100).toFixed(0).padStart(3)}%${meter.flooded ? '  IN SYNC' : ''}`);
     }
   }
   console.log(`peak bond ${(peak * 100).toFixed(0)}% · ` +

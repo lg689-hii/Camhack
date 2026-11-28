@@ -15,7 +15,7 @@ if (!files.length) { console.error('usage: node tools/runs.js <runs.json> [more.
 const flags = {};
 for (const a of args) if (a.startsWith('--')) { const [k, v] = a.slice(2).split('='); flags[k] = v === undefined ? true : v; }
 const custom = {};
-for (const k of ['sigma', 'wR', 'wP', 'cFull', 'minWobble', 'rate', 'on', 'off', 'fade']) if (k in flags) custom[k] = Number(flags[k]);
+for (const k of ['wRate', 'sigmaRate', 'sigma', 'wR', 'wP', 'cFull', 'minWobble', 'rate', 'on', 'off', 'fade']) if (k in flags) custom[k] = Number(flags[k]);
 if ('window' in flags) custom.windowMs = Number(flags.window) * 1000;
 
 const byId = new Map();

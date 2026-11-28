@@ -3,7 +3,8 @@
 // URL options (all optional), e.g. display.html?sim=1&sigma=6&cFull=0.8
 //   sim=1         two fake players (no phones). Press G and watch them sync.
 //   guide=6       start with the breathing guide on, at 6 breaths/min
-//   sigma, wR, wP, cFull, minWobble, window (s), breath=0    bond maths, see bond.js
+//   wRate, sigmaRate, cFull, minWobble, window (s), maxLag (s)  bond maths, see bond.js
+//   pl=1          ease the rhythm panel's phase lock into step (off by default)
 //   rate, on, off, fade                                      meter behaviour, see bond.js
 //   minCorr, minSwing   when one breath counts as "followed" (the green dots)
 //   autoguide=0   don't start the breathing guide by itself when both fingers are on
@@ -23,7 +24,7 @@
 
   // ---- bond settings from the URL, so it can be tuned on the day without editing code
   const opts = {};
-  for (const k of ['sigma', 'wR', 'wP', 'cFull', 'minWobble', 'rate', 'on', 'off', 'fade', 'sigmaConv', 'wConv', 'wMove', 'moveFull']) {
+  for (const k of ['wRate', 'sigmaRate', 'sigma', 'wR', 'wP', 'cFull', 'minWobble', 'rate', 'on', 'off', 'fade', 'sigmaConv', 'wConv', 'wMove', 'moveFull']) {
     if (params.has(k)) opts[k] = Number(params.get(k));
   }
   if (params.has('window')) opts.windowMs = Number(params.get('window')) * 1000;
@@ -375,15 +376,15 @@
     for (const t of meterEl.querySelectorAll('.tick')) t.classList.toggle('reached', meter.bond >= Number(t.dataset.v));
     const L = meter.last;
     const both = live('A') && live('B');
-    $('fillTempo').style.width = (both && L.tempo !== null ? L.tempo * 100 : 0) + '%';
+    $('fillTempo').style.width = (both && (L.mode === 'trend' ? L.tempo : L.rate) != null ? (L.mode === 'trend' ? L.tempo : L.rate) * 100 : 0) + '%';
     $('fillBreath').style.width = (both && L.breath !== null ? L.breath * 100 : 0) + '%';
 
     const f = (x) => (x === null || x === undefined ? '-' : x.toFixed(2));
     $('debug').textContent =
       (L.mode === 'trend'
         ? `coming together ${f(L.tempo)}: averages ${f(L.avgA)} vs ${f(L.avgB)} bpm (gap ${f(L.gap)}, start gap ${f(meter.gap0)}, progress ${f(L.progress)})   moving together ${f(L.breath)}: r ${f(L.C)} at ${L.lagMs ?? '-'} ms lag, size match ${f(L.amp)}\n`
-        : `tempo ${f(L.tempo)} = rate match R ${f(L.R)} (${f(L.fA)} vs ${f(L.fB)} bpm), phase lock PLV ${f(L.PLV)}\n`) +
-      `breath ${f(L.breath)} = heart-rate correlation C ${f(L.C)}   raw ${f(L.raw)}   shared ${((L.spanMs || 0) / 1000).toFixed(0)} s, wobble ${f(L.wobbleA)} / ${f(L.wobbleB)} bpm\n` +
+        : `similar rate ${f(L.rate)} (${f(L.fA)} vs ${f(L.fB)} bpm) × ${f(meter.opts.wRate)}   rhythm panel: R ${f(L.R)}, phase lock PLV ${f(L.PLV)}\n`) +
+      `together ${f(L.breath)} = heart-rate correlation C ${f(L.C)}   raw ${f(L.raw)}   shared ${((L.spanMs || 0) / 1000).toFixed(0)} s, wobble ${f(L.wobbleA)} / ${f(L.wobbleB)} bpm\n` +
       `clock rtt ${net.rtt ?? '-'} ms · guide ${guide.on ? guide.rate + '/min' : 'off'} · sound ${soundOn ? 'on' : 'off'}${sim ? ' · SIM' : ''}`;
 
     if (meter.flooded && !finale) startFinale();
@@ -515,7 +516,7 @@
     if (performance.now() - lastSampleAt < 1000) return;
     lastSampleAt = performance.now();
     const L = meter.last, r = (x) => (x === null || x === undefined ? null : Math.round(x * 1000) / 1000);
-    rec.sample({ bond: r(meter.bond), raw: r(L.raw), tempo: r(L.tempo), breath: r(L.breath), R: r(L.R), PLV: r(L.PLV), ph0: r(L.ph0), k: r(settleOn ? settle.w : 0), C: r(L.C),
+    rec.sample({ bond: r(meter.bond), raw: r(L.raw), tempo: r(L.tempo), rate: r(L.rate), breath: r(L.breath), R: r(L.R), PLV: r(L.PLV), ph0: r(L.ph0), k: r(settleOn ? settle.w : 0), C: r(L.C),
       fA: r(L.fA), fB: r(L.fB), wobA: r(L.wobbleA), wobB: r(L.wobbleB), span: L.spanMs || 0,
       liveA: live('A'), liveB: live('B'), qA: r(P.A.quality), qB: r(P.B.quality),
       guide: guide.on ? guide.rate : 0, stage: coach().stage, flooded: meter.flooded });

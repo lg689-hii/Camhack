@@ -28,8 +28,7 @@
     // trend mode needs BOTH parts: moving together (breath) AND the averages
     // coming together (tempo). Moving together well but still far apart = 'far'.
     if (o.mode === 'trend' && s.breath >= 0.6 && (s.tempo ?? 0) < 0.6) return 'far';
-    // classic: the tempo score is capped by the gap in resting rates, so
-    // whenever the breath score exists, it is the one that has to get there
+    // classic: the score is mostly the breath match; the similar-rate bonus is small
     return 'lowC';
   }
 
@@ -97,7 +96,7 @@
     ['on 0.75 / off 0.65', { on: 0.75, off: 0.65 }],
     ['minWobble 0.4', { minWobble: 0.4 }],
     ['window 20 s', { windowMs: 20000 }],
-    ['sigma 8', { sigma: 8 }],
+    ['rate bonus 0.2', { wRate: 0.2 }],
     ['cFull 0.6 + on 0.8', { cFull: 0.6, on: 0.8, off: 0.7 }],
   ];
   function replay(run, extra) {
