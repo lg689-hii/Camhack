@@ -110,7 +110,43 @@
 
   $('scanOpen').onclick = open;
   $('scanClose').onclick = close;
-  for (const b of document.querySelectorAll('[data-join]')) b.onclick = () => { location.href = 'phone?p=' + b.dataset.join; };
+
+  // ---- online: no big screen. One phone makes a code, the other types it in;
+  // both then open the pulse page with ?room=CODE and run the session themselves.
+  const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
+  const newCode = () => Array.from({ length: 4 }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join('');
+  const cleanCode = (v) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+  function showOnline(on) {
+    $('onlinePanel').hidden = !on;
+    document.querySelector('#welcome .welcome-actions').hidden = on;
+    document.body.classList.toggle('online-choosing', on);
+    if (on) { $('onlineMsg').textContent = ''; setTimeout(() => $('codeIn').focus({ preventScroll: true }), 350); }
+  }
+  $('onlineOpen').onclick = () => showOnline(true);
+  $('onlineBack').onclick = () => showOnline(false);
+  for (const b of document.querySelectorAll('[data-online]')) b.onclick = () => { close(); showOnline(true); };
+  $('onlineCreate').onclick = () => {
+    if (navigator.vibrate) navigator.vibrate(20);
+    $('onlineCreate').classList.add('picked');
+    setTimeout(() => { location.href = `phone?room=${newCode()}&p=A`; }, 280);
+  };
+  $('codeIn').addEventListener('input', () => {
+    const v = cleanCode($('codeIn').value);
+    if (v !== $('codeIn').value) $('codeIn').value = v;
+    $('joinGo').disabled = v.length !== 4;
+    $('onlineMsg').textContent = '';
+  });
+  $('joinForm').onsubmit = (e) => {
+    e.preventDefault();
+    const v = cleanCode($('codeIn').value);
+    if (v.length !== 4) { $('onlineMsg').textContent = 'The code has 4 characters.'; return; }
+    if (navigator.vibrate) navigator.vibrate(20);
+    location.href = `phone?room=${v}&p=B&join=1`;
+  };
+  if (location.hash === '#online') showOnline(true);
   document.addEventListener('visibilitychange', () => { if (document.hidden && stream) close(); });
   if (location.hash === '#scan') open(); // arriving from "Scan the code" elsewhere
+  // "Try another code" on the pulse page comes back here with the code box open
+  const err = new URLSearchParams(location.search).get('err');
+  if (err) { showOnline(true); $('onlineMsg').textContent = err; history.replaceState(null, '', location.pathname + '#online'); }
 })();

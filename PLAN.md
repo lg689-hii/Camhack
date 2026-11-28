@@ -31,6 +31,8 @@ Edit this file freely; it's the source of truth for what we build.
 | `public/phone.html` / `phone.js` | Camera, torch, finger detection, debug waveform, breathing guide; sends beats and raw samples |
 | `public/net.js` | WebSocket with auto-reconnect, clock sync with the server, shared breathing-guide clock |
 | `public/display.html` / `display.js` | Two hearts, bpm, QR codes, bond meter (tempo + breath), breathing circle, sound, red flood; `?sim=1` fakes two players |
+| `public/duo.js` | Online session with no big screen (`phone?room=CODE`): the session runs on the phones, A's phone is in charge |
+| `public/hearts-fx.js` | `HeartClock` (the hearts' pictures drift into one shared rhythm as the bond grows) and `HeartFX` (glow, light threads, sparks, merge burst) |
 | `public/bond.js` | Sync maths, plus the `BondMeter` that the display and the analysis tool share |
 | `test/test-maths.js` | Tests `ppg.js` and `bond.js` on synthetic signals |
 | `tools/sim-phone.js` | A fake phone that breathes, and follows the guide, for testing without fingers |

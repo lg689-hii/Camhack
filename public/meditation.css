@@ -477,3 +477,181 @@ dialog { border-radius:18px; }
   .welcome-pair { display:none; }
   #welcome .welcome-scan { display:flex; align-items:center; justify-content:center; gap:10px; width:100%; max-width:400px; min-height:56px; border-radius:16px; background:var(--moon); color:var(--night); font-size:17px; font-weight:600; text-decoration:none; }
 }
+
+/* ================================================================
+   Harmonised hearts + effects (hearts-fx.js), big screen and phones
+   ================================================================ */
+/* registered so the heart colour can glide (B turns into A's colour on merging) */
+@property --hue { syntax:'<angle>'; inherits:true; initial-value:0deg; }
+/* heart B wears the partner colour of the chosen one (hearts-fx.js NEXT) */
+[data-colour="amber"] .heart-slot.b,[data-colour="amber"] .duo-heart.them { --hue:308deg; }
+[data-colour="rose"] .heart-slot.b,[data-colour="rose"] .duo-heart.them { --hue:233deg; }
+[data-colour="lilac"] .heart-slot.b,[data-colour="lilac"] .duo-heart.them { --hue:154deg; }
+[data-colour="aqua"] .heart-slot.b,[data-colour="aqua"] .duo-heart.them { --hue:68deg; }
+[data-colour="sage"] .heart-slot.b,[data-colour="sage"] .duo-heart.them { --hue:0deg; }
+.heart-slot.b { transition:transform 1.4s cubic-bezier(.4,0,.2,1), --hue 2.6s ease; }
+.duo-heart.them { transition:opacity .9s, filter .9s, --hue 2.6s ease; }
+.synced .heart-slot.b,.duo-synced .duo-heart.them { --hue:inherit; }
+/* the beat is drawn by display.js every frame (HeartClock), so no transition on it */
+.studio .heart:not(.idle) { transition:opacity .8s, filter .8s; will-change:transform; }
+.studio .heart.beat { transform:none; }
+#fx { position:absolute; left:-8%; top:-30%; width:116%; height:160%; pointer-events:none; } /* bigger than the field, so glows aren't cut off */
+#breathring { box-shadow:0 0 calc(var(--b,0) * 60px) #efece122, inset 0 0 calc(var(--b,0) * 40px) #efece112; }
+
+/* ================================================================
+   Phone: connect online
+   ================================================================ */
+.handset [hidden] { display:none !important; }
+.welcome-divider { width:100%; display:flex; align-items:center; gap:12px; margin:8px 0 2px; font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:#c4d2c680; }
+.welcome-divider::before,.welcome-divider::after { content:''; flex:1; height:1px; background:#ffffff1f; }
+.handset button.big.ghost { display:flex; align-items:center; justify-content:center; gap:10px; background:#ffffff0d; color:var(--moon); border:1px solid #ffffff33; box-shadow:none; }
+.online-panel { width:100%; max-width:400px; display:flex; flex-direction:column; gap:12px; margin-top:14px; animation:rise-in .5s cubic-bezier(.2,.8,.2,1); }
+@keyframes rise-in { from { opacity:0; transform:translateY(16px); } }
+.online-choice { display:grid; grid-template-columns:44px 1fr; gap:4px 14px; align-items:center; text-align:left; width:100%; padding:16px; border-radius:18px;
+  background:linear-gradient(160deg,#ffffff14,#ffffff06); border:1px solid #ffffff22; color:var(--moon); font:inherit; transition:transform .15s, border-color .3s, background .3s; }
+button.online-choice:active,.online-choice.picked { transform:scale(.98); border-color:#f3c58f88; background:#f3c58f1a; }
+.online-choice b { display:block; font:400 21px/1.2 var(--serif); letter-spacing:-.02em; }
+.online-choice small { display:block; font-size:13px; color:var(--mist); margin-top:2px; }
+.oc-icon { width:44px; height:44px; border-radius:50%; display:grid; place-items:center; font-size:20px; color:#2a1d10; background:radial-gradient(circle at 35% 30%,#ffe2b8,#efad67); box-shadow:0 0 24px #efad6755; }
+.online-choice.join .oc-icon { background:radial-gradient(circle at 35% 30%,#f6d0da,#e58ea0); box-shadow:0 0 24px #e58ea055; color:#2a1018; }
+.code-row { grid-column:1 / -1; display:flex; gap:8px; margin-top:10px; }
+.code-row input { flex:1; min-width:0; height:58px; border-radius:14px; border:1px solid #ffffff33; background:#00000033; color:var(--moon); text-align:center;
+  font:500 30px ui-monospace,"SF Mono",Menlo,monospace; letter-spacing:.42em; padding-left:.42em; text-transform:uppercase; caret-color:#f3c58f; }
+.code-row input:focus { outline:none; border-color:#f3c58f; box-shadow:0 0 0 4px #f3c58f22; }
+.code-row input::placeholder { color:#ffffff40; letter-spacing:.2em; }
+.code-row button { min-width:84px; border-radius:14px; border:0; background:var(--moon); color:var(--night); font-size:16px; font-weight:650; }
+.code-row button:disabled { opacity:.35; }
+.online-msg { margin:0; min-height:1.3em; font-size:14px; color:#f3c58f; }
+.handset .quiet.light { color:var(--mist); align-self:center; }
+
+/* the code and the partner, above the pulse reader */
+#roomcard { display:none; }
+.online #roomcard { display:block; width:100%; text-align:left; padding:18px 18px 16px; border-radius:22px; color:var(--moon); position:relative; overflow:hidden;
+  background:radial-gradient(120% 140% at 100% 0%,#efad6726,transparent 55%),var(--night); box-shadow:0 14px 40px #1f302933; }
+.duo-on #roomcard { display:none; }
+.rc-top { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:13px; }
+.rc-label { letter-spacing:.14em; text-transform:uppercase; color:var(--mist); font-size:11px; }
+.rc-state { color:var(--mist); display:flex; align-items:center; gap:7px; }
+.rc-state::before { content:''; width:8px; height:8px; border-radius:50%; background:#f3c58f; animation:wait-dot 1.4s ease-in-out infinite; }
+.rc-state.ok { color:#abe5a6; } .rc-state.ok::before { background:#abe5a6; animation:none; box-shadow:0 0 10px #abe5a6; }
+@keyframes wait-dot { 50% { opacity:.25; transform:scale(.7); } }
+.rc-code { display:flex; gap:8px; margin:14px 0 10px; }
+.rc-code span { flex:1; max-width:64px; aspect-ratio:.82; display:grid; place-items:center; border-radius:14px; background:#ffffff10; border:1px solid #ffffff22;
+  font:500 clamp(30px,9vw,40px) ui-monospace,"SF Mono",Menlo,monospace; color:#fff3e2; text-shadow:0 0 18px #efad6788;
+  animation:tile-in .6s cubic-bezier(.2,1.4,.4,1) both; animation-delay:calc(var(--i) * 90ms); }
+@keyframes tile-in { from { opacity:0; transform:translateY(10px) scale(.8); } }
+#roomcard.paired .rc-code span { border-color:#abe5a655; }
+.rc-hint { margin:0; font-size:14px; line-height:1.45; color:var(--mist); }
+.rc-actions { display:flex; gap:8px; margin-top:12px; }
+.handset #roomcard .secondary { min-height:44px; background:#ffffff14; border-color:#ffffff26; color:var(--moon); }
+.rc-error p { margin:10px 0; color:#f3c58f; font-size:15px; }
+.online .seg { display:none; }
+.handset:not(.online) #leaveOnline { display:none; }
+
+/* ================================================================
+   Phone: the online session (duo.js)
+   ================================================================ */
+#duo { position:fixed; inset:0; z-index:20; overflow-y:auto; overscroll-behavior:contain; color:var(--moon); display:flex; flex-direction:column; gap:12px;
+  padding:calc(var(--st) + 4px) max(18px,env(safe-area-inset-right)) calc(96px + var(--sb)) max(18px,env(safe-area-inset-left));
+  background:radial-gradient(90% 50% at 50% 26%,#2c4237 0%,transparent 70%),linear-gradient(#18261f,#121c17 70%);
+  opacity:0; transition:opacity 1s ease; }
+.duo-in #duo { opacity:1; }
+.duo-on { overflow:hidden; }
+.duo-on .appbar,.duo-on .actionbar { display:none; }
+.duo-bar { display:flex; align-items:center; justify-content:space-between; min-height:52px; padding-right:58px; }
+.duo-brand { display:flex; align-items:baseline; gap:10px; }
+.duo-brand span { font:italic 23px var(--serif); letter-spacing:-.045em; }
+.duo-brand small { font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--mist); padding:4px 9px; border:1px solid #ffffff26; border-radius:999px; }
+#duo .iconbtn { color:var(--moon); }
+.duo-stage { position:relative; width:100%; height:min(44vh,92vw); min-height:250px; flex:none; }
+#duoFx { position:absolute; left:-18px; top:-12%; width:calc(100% + 36px); height:114%; pointer-events:none; }
+.duo-heart { position:absolute; left:0; top:0; transform-origin:50% 50%; mix-blend-mode:screen; will-change:transform; transition:opacity .9s, filter .9s; }
+.duo-heart.waiting { opacity:.3; filter:saturate(.35); }
+#duoRing { position:absolute; left:50%; top:50%; width:58%; aspect-ratio:1; opacity:0; transition:opacity 1s; pointer-events:none; --b:0; }
+#duoRing.on { opacity:1; }
+#duoRing i { position:absolute; inset:0; border-radius:50%; border:1.5px solid rgba(239,236,225,calc(.22 + .35 * var(--b))); }
+#duoRing i:nth-child(2) { inset:9%; border-width:1px; opacity:.55; }
+#duoRing i:nth-child(3) { inset:-9%; border-width:1px; opacity:calc(.1 + .5 * var(--b)); }
+#duoRing i:first-child { background:radial-gradient(circle,rgba(239,236,225,calc(.03 + .08 * var(--b))),transparent 68%); box-shadow:0 0 calc(var(--b) * 50px) #efece11f; }
+#duoBreath { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); font:italic 21px var(--serif); white-space:nowrap; pointer-events:none; text-shadow:0 1px 12px #0008; transition:opacity .6s; }
+#duoFlood { position:absolute; left:50%; bottom:2%; transform:translate(-50%,10px); font:italic 28px var(--serif); opacity:0; transition:opacity 1.2s 1.6s, transform 1.2s 1.6s; pointer-events:none; text-shadow:0 0 24px #ffd7a8aa; }
+.duo-synced #duoFlood { opacity:1; transform:translate(-50%,0); }
+.duo-people { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:10px; }
+.duo-person { display:flex; flex-direction:column; gap:3px; min-width:0; }
+.duo-person.them { align-items:flex-end; text-align:right; }
+.dp-name { font-size:11px; letter-spacing:.16em; text-transform:uppercase; color:var(--mist); display:flex; align-items:center; gap:6px; }
+.duo-person.me .dp-name::before,.duo-person.them .dp-name::after { content:''; width:8px; height:8px; border-radius:50%; background:var(--duo-a); box-shadow:0 0 10px var(--duo-a); }
+.duo-person.them .dp-name::after { background:var(--duo-b); box-shadow:0 0 10px var(--duo-b); }
+.dp-bpm { display:flex; align-items:baseline; gap:5px; }
+.dp-bpm b { font:300 40px/1 "DM Sans",system-ui,sans-serif; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
+.dp-bpm small { font-size:11px; letter-spacing:.14em; color:var(--mist); }
+.dp-state { font-size:13px; color:var(--mist); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }
+.dp-dots { display:flex; gap:5px; min-height:9px; }
+.dp-dots i { width:9px; height:9px; border-radius:50%; background:#ffffff26; }
+.dp-dots i.good { background:#abe5a6; box-shadow:0 0 8px #abe5a6aa; }
+.duo-sync { position:relative; width:76px; aspect-ratio:1; display:grid; place-items:center; align-content:center; }
+.duo-sync svg { position:absolute; inset:0; width:100%; height:100%; transform:rotate(-90deg); }
+.duo-sync circle { fill:none; stroke-width:5; }
+.ds-bg { stroke:#ffffff1a; }
+.ds-fg { stroke:#f3c58f; stroke-linecap:round; transition:stroke-dashoffset .6s cubic-bezier(.4,0,.2,1), stroke .6s; }
+.duo-synced .ds-fg { stroke:#abe5a6; }
+.duo-sync { border-radius:50%; transition:box-shadow 1s; }
+.duo-synced .duo-sync { box-shadow:0 0 22px #abe5a655, inset 0 0 14px #abe5a633; }
+.duo-sync b { position:relative; font:400 22px/1 var(--serif); }
+.duo-sync small { position:relative; font-size:10px; letter-spacing:.16em; text-transform:uppercase; color:var(--mist); margin-top:2px; }
+#duoMilestone { align-self:center; font:italic 20px var(--serif); color:#f3c58f; min-height:0; height:0; opacity:0; transform:translateY(6px); text-shadow:0 0 18px #f3c58f88; pointer-events:none; }
+#duoMilestone.on { animation:milestone 2.6s ease both; }
+@keyframes milestone { 0% { opacity:0; transform:translateY(8px) scale(.96); height:0; } 12%,80% { opacity:1; transform:none; height:1.4em; } 100% { opacity:0; height:1.4em; } }
+.duo-coach { text-align:center; min-height:4.4em; }
+.duo-coach p { margin:0; font:400 21px/1.3 var(--serif); letter-spacing:-.015em; text-wrap:balance; }
+.duo-coach small { display:block; margin-top:6px; font-size:14px; line-height:1.45; color:var(--mist); text-wrap:balance; }
+.duo-card { background:#ffffff0a; border:1px solid #ffffff14; border-radius:18px; padding:12px 14px; }
+.duo-card-head { display:flex; justify-content:space-between; align-items:baseline; font-size:13px; color:var(--mist); margin-bottom:6px; }
+.duo-card-head b { font-weight:600; color:var(--moon); } .duo-card-head b.together { color:#abe5a6; }
+#duoWaves { display:block; width:100%; height:86px; }
+.duo-legend { display:flex; gap:14px; font-size:12px; color:var(--mist); margin-top:6px; }
+.duo-legend span::before { content:''; display:inline-block; width:14px; height:3px; border-radius:3px; vertical-align:middle; margin-right:6px; background:var(--duo-a); }
+.duo-legend .them::before { background:var(--duo-b); }
+.duo-legend .inb::before { height:10px; width:12px; background:#efece11f; }
+.duo-stats { display:grid; grid-template-columns:1fr 1fr; gap:12px 16px; }
+.duo-stats span { display:block; font-size:12px; color:var(--mist); }
+.duo-stats b { font:400 20px var(--serif); }
+#duoFinger { position:fixed; z-index:31; left:50%; bottom:calc(16px + var(--sb)); width:min(calc(100% - 32px),440px); display:flex; align-items:center; gap:12px;
+  padding:14px 16px; border-radius:16px; background:#3a2a17f2; color:#ffe9cc; border:1px solid #f3c58f55; font-size:15px; line-height:1.35;
+  -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); box-shadow:0 12px 30px #0006;
+  transform:translate(-50%,140%); opacity:0; transition:transform .45s cubic-bezier(.2,.8,.2,1), opacity .3s; pointer-events:none; }
+#duoFinger.on { transform:translate(-50%,0); opacity:1; }
+.df-dot { flex:none; width:10px; height:10px; border-radius:50%; background:#f3c58f; animation:wait-dot 1.1s ease-in-out infinite; }
+/* the camera shrinks into a little lens in the corner: it keeps reading your pulse */
+.duo-on #viewer { position:fixed; z-index:30; top:calc(var(--st) + 6px); right:max(14px,env(safe-area-inset-right)); width:42px; margin:0; display:block; pointer-events:none; }
+.duo-on #viewer #readout,.duo-on #viewer #bpmunit { display:none; }
+.duo-on #ring circle { stroke-width:8; }
+.duo-on #ringbg { stroke:#ffffff22; }
+.duo-on #lens { box-shadow:0 0 14px #ff5a3c66; }
+.duo-on #msg,.duo-on #tips,.duo-on #wavecard,.duo-on .camopts,.duo-on #takeback { visibility:hidden; }
+
+/* the ending */
+#duoFinale { position:fixed; inset:0; z-index:50; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; text-align:center; color:var(--moon);
+  padding:calc(var(--st) + 24px) 24px calc(var(--sb) + 24px); opacity:0; transition:opacity 1.6s ease; overflow:hidden;
+  background:radial-gradient(circle at 50% 38%,#c8283f 0%,#8e1230 42%,#3d0a1a 85%,#22050f 100%); }
+#duoFinale.on { opacity:1; }
+#duoFinaleFx { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+#duoFinaleHeart { position:relative; width:min(62vw,300px); aspect-ratio:1; mix-blend-mode:screen; transform:scale(.5); opacity:0; transition:transform 2.4s cubic-bezier(.2,.8,.2,1) .3s, opacity 1.4s .3s; }
+#duoFinale.on #duoFinaleHeart { transform:scale(1); opacity:1; }
+#duoFinaleHeart img { width:100%; height:100%; object-fit:contain; }
+#duoFinaleHeart.beat img { animation:finale-beat .5s ease-out; }
+@keyframes finale-beat { 0% { transform:scale(1); } 22% { transform:scale(1.12); } 45% { transform:scale(1.02); } 60% { transform:scale(1.06); } 100% { transform:scale(1); } }
+#duoFinaleTitle { position:relative; margin:6px 0 0; font:italic clamp(48px,15vw,76px)/1 var(--serif); letter-spacing:-.04em; text-shadow:0 0 40px #ffb38a88; }
+#duoFinaleTime { position:relative; margin:0; font:22px/1.3 var(--serif); }
+#duoFinaleJourney { position:relative; margin:4px 0 18px; font-size:16px; opacity:.85; max-width:28ch; }
+#duoFinale .big { position:relative; max-width:320px; }
+#duoFinale > :not(canvas) { opacity:0; transform:translateY(12px); transition:opacity 1.2s ease, transform 1.2s ease; }
+#duoFinale.on > #duoFinaleHeart { opacity:1; transform:scale(1); transition:transform 2.4s cubic-bezier(.2,.8,.2,1) .3s, opacity 1.4s .3s; }
+#duoFinale.on > #duoFinaleTitle { opacity:1; transform:none; transition-delay:1.1s; }
+#duoFinale.on > #duoFinaleTime { opacity:1; transform:none; transition-delay:1.6s; }
+#duoFinale.on > #duoFinaleJourney { opacity:.85; transform:none; transition-delay:2s; }
+#duoFinale.on > .big { opacity:1; transform:none; transition-delay:2.8s; }
+@media (prefers-reduced-motion:reduce) {
+  #duo,#duoFinale,#duoFinale > *,#duoFinaleHeart,#duoFlood,.duo-heart { transition:none !important; }
+  .rc-code span,.online-panel,#duoFinaleHeart.beat img { animation:none; }
+}
