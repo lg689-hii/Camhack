@@ -82,7 +82,7 @@ Edit this file freely; it's the source of truth for what we build.
 
 ## Status
 - [x] Plan written (this file)
-- [ ] Plan confirmed by the team
-- [ ] Draft pushed
+- [x] Plan confirmed by the team
+- [x] Draft pushed
 - [ ] Draft tested on real phones
 - [ ] Final

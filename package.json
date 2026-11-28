@@ -1,0 +1,29 @@
+{
+  "name": "camhack",
+  "version": "1.0.0",
+  "description": "Two phones, two heartbeats, one bond. CamHack 2026 (theme: out of sync).",
+  "main": "server.js",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/test-maths.js",
+    "sim": "node tools/sim-phone.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lg689-hii/camhack.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/lg689-hii/camhack/issues"
+  },
+  "homepage": "https://github.com/lg689-hii/camhack#readme",
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "ws": "^8.23.1"
+  }
+}

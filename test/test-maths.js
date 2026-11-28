@@ -1,0 +1,118 @@
+// Run: node test/test-maths.js
+// Feeds synthetic fingertip signals into the beat detector and synthetic
+// beat trains into the bond maths, and checks the answers.
+const { PPGDetector } = require('../public/ppg.js');
+const { computeBond } = require('../public/bond.js');
+
+let failures = 0;
+function check(name, ok, detail) {
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`);
+  if (!ok) failures++;
+}
+
+// deterministic random numbers
+let seed = 42;
+function rand() { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }
+function gauss() { return Math.sqrt(-2 * Math.log(rand() + 1e-12)) * Math.cos(2 * Math.PI * rand()); }
+
+// Synthetic PPG: brightness dips once per beat (sharp systolic dip + small
+// dicrotic notch), plus slow drift, noise and ~30 fps with frame jitter.
+// bpmAt(t) lets the heart rate change over time.
+function synth({ seconds, bpmAt, noise = 0.15, drift = 3, amp = 1, fps = 30 }) {
+  const samples = [];
+  let t = 0, phase = 0, lastT = 0;
+  const trueBeats = [];
+  while (t < seconds * 1000) {
+    const dt = t - lastT; lastT = t;
+    const f = bpmAt(t) / 60000; // beats per ms
+    const prev = phase;
+    phase += f * dt;
+    if (Math.floor(phase) > Math.floor(prev)) trueBeats.push(t);
+    const p = phase % 1;
+    const pulse = amp * (Math.exp(-((p - 0.2) ** 2) / (2 * 0.06 ** 2)) + 0.35 * Math.exp(-((p - 0.5) ** 2) / (2 * 0.08 ** 2)));
+    const v = 200 + drift * Math.sin(2 * Math.PI * t / 7000) - pulse + noise * gauss();
+    samples.push({ t, v });
+    t += 1000 / fps + (rand() - 0.5) * 8; // frame jitter
+  }
+  return { samples, trueBeats };
+}
+
+function run(det, samples) {
+  const beats = [];
+  for (const s of samples) { const b = det.push(s.t, s.v); if (b) beats.push(b); }
+  return beats;
+}
+
+// Score a whole run, not just the final moment: after a 8 s warm-up,
+// how often is the reported bpm within 5 of the truth, and how many
+// detected beats line up with real beats (precision) / real beats found (recall)?
+function score(samples, trueBeats, bpmAt) {
+  const det = new PPGDetector();
+  const beats = run(det, samples);
+  const after = beats.filter((b) => b.t > 8000);
+  const good = after.filter((b) => b.bpm !== null && Math.abs(b.bpm - bpmAt(b.t)) < 5).length;
+  const truth = trueBeats.filter((t) => t > 8000);
+  const lagged = after.map((b) => b.t);
+  let matched = 0;
+  for (const t of truth) if (lagged.some((d) => d - t > -100 && d - t < 250)) matched++;
+  const precision = after.length ? Math.min(1, matched / after.length) : 0;
+  const recall = truth.length ? matched / truth.length : 0;
+  const meanQ = after.length ? after.reduce((s, b) => s + b.quality, 0) / after.length : 0;
+  return { det, bpmOk: after.length ? good / after.length : 0, precision, recall, meanQ };
+}
+function fmt(r) { return `bpm ok ${(r.bpmOk * 100).toFixed(0)}%, precision ${(r.precision * 100).toFixed(0)}%, recall ${(r.recall * 100).toFixed(0)}%, mean quality ${r.meanQ.toFixed(2)}`; }
+
+const cases = [
+  ['steady 72 bpm', { seconds: 40, bpmAt: () => 72 }],
+  ['fast 120 bpm', { seconds: 40, bpmAt: () => 120 }],
+  ['slow 55 bpm', { seconds: 40, bpmAt: () => 55 }],
+  ['slowing 90 -> 65 bpm', { seconds: 40, bpmAt: (t) => 90 - 25 * Math.min(1, t / 35000) }],
+  ['noisy 75 bpm (noise 20% of pulse)', { seconds: 40, bpmAt: () => 75, noise: 0.2 }],
+];
+{
+  // informational only: very noisy signal (think: finger moving). Not expected to pass.
+  const cfg = { seconds: 40, bpmAt: () => 75, noise: 0.35 };
+  const { samples, trueBeats } = synth(cfg);
+  console.log('INFO  very noisy 75 bpm (35%)  — ' + fmt(score(samples, trueBeats, cfg.bpmAt)));
+}
+for (const [name, cfg] of cases) {
+  const { samples, trueBeats } = synth(cfg);
+  const r = score(samples, trueBeats, cfg.bpmAt);
+  check(name, r.bpmOk > 0.85 && r.precision > 0.9 && r.recall > 0.9, fmt(r));
+}
+
+// 6. pure noise: on average it should not look like a confident heartbeat
+{
+  const samples = [];
+  for (let t = 0; t < 30000; t += 33) samples.push({ t, v: 200 + gauss() });
+  const det = new PPGDetector();
+  const beats = run(det, samples).filter((b) => b.t > 8000);
+  const meanQ = beats.length ? beats.reduce((s, b) => s + b.quality, 0) / beats.length : 0;
+  check('pure noise: low average quality', meanQ < 0.4, `mean quality ${meanQ.toFixed(2)}`);
+}
+
+// ---- bond maths ----
+function train(bpm, seconds, offsetMs = 0, jitter = 15) {
+  const out = []; const ibi = 60000 / bpm;
+  for (let t = offsetMs; t < seconds * 1000; t += ibi) out.push(t + (rand() - 0.5) * 2 * jitter);
+  return out;
+}
+
+{
+  const A = train(70, 20), B = train(70, 20, 200);
+  const r = computeBond(A, B);
+  check('same rate, fixed lag: bond high', r.raw > 0.85, `raw=${r.raw.toFixed(2)} R=${r.R.toFixed(2)} PLV=${r.PLV?.toFixed(2)}`);
+}
+{
+  const A = train(70, 20), B = train(80, 20);
+  const r = computeBond(A, B);
+  check('10 bpm apart: bond low', r.raw < 0.35, `raw=${r.raw.toFixed(2)} R=${r.R.toFixed(2)} PLV=${r.PLV?.toFixed(2)}`);
+}
+{
+  const A = train(70, 20), B = train(72, 20);
+  const r = computeBond(A, B);
+  check('2 bpm apart: bond in between', r.raw > 0.3 && r.raw < 0.85, `raw=${r.raw.toFixed(2)} R=${r.R.toFixed(2)} PLV=${r.PLV?.toFixed(2)}`);
+}
+
+console.log(failures ? `\n${failures} FAILED` : '\nall passed');
+process.exit(failures ? 1 : 0);
