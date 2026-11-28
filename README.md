@@ -80,7 +80,7 @@ It pictures the **tempo** half of the bond, once both hearts are beating:
 ## Tuning without editing code
 
 Every bond setting can be changed in the display URL, for example
-`display?sigma=6&cFull=0.8&on=0.85`. See the top of `public/display.js` and `public/bond.js` for the full list. `?guide=6` starts with the guide on at 6 breaths/min, `?autoguide=0` stops it from starting by itself, and `?breath=0` turns off the breathing part of the bond. `?minCorr=0.4&minSwing=1.5` makes the green breath dots easier to get.
+`display?sigma=6&cFull=0.8&on=0.85`. See the top of `public/display.js` and `public/bond.js` for the full list. `?mode=trend` switches to a stricter scoring that needs both the average heart rates to come close *and* the waves to move together (tuning: `sigmaConv`, `wConv`, `wMove`, `moveFull`). `?guide=6` starts with the guide on at 6 breaths/min, `?autoguide=0` stops it from starting by itself, and `?breath=0` turns off the breathing part of the bond. `?minCorr=0.4&minSwing=1.5` makes the green breath dots easier to get.
 
 ## Runs: find out why people don't reach sync
 

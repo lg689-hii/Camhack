@@ -21,8 +21,9 @@
 //
 //   raw = max(tempo, breath)
 //
-// That is mode 'classic'. The default is now mode 'trend', which asks for
-// something two people can actually do, and needs BOTH parts:
+// That is mode 'classic', the default: two hearts at different rates count as
+// in sync when their waves rise and fall together. Optional mode 'trend'
+// (?mode=trend) is stricter and needs BOTH parts:
 //
 //  1. COMING TOGETHER (conv): are the average heart rates close, or at least
 //     closer than when the round started?
@@ -54,14 +55,14 @@
     maxLagMs: 2000,  // breath: the waves may be offset by up to this much (each heart lags its breath differently)
     useBreath: true,
     settle: 0,       // 0..1: eases the phase lock towards 1 (set by display.js over time)
-    // ---- mode 'trend' (default) ----
-    mode: 'trend',
+    // ---- mode 'trend' (optional, ?mode=trend): needs the averages close AND moving together ----
+    mode: 'classic',
     sigmaConv: 6,    // bpm: averages this far apart still count as fairly close (37%)
     convWindowMs: 20000, // average heart rate over this long
     wConv: 0.45,     // raw = wConv*conv + wMove*move
     wMove: 0.55,
     moveFull: 0.7,   // correlation that counts as moving perfectly together
-    maxLagMs: 2000,  // allow one heart to follow the other by up to this much
+                     // (maxLagMs above also sets how far one heart may follow the other here)
     gap0: null,      // starting gap (bpm), set by BondMeter once per round
   };
 

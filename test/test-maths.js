@@ -244,7 +244,8 @@ function breathing(base, amp, periodS, phase0, seconds, jitter = 15) {
   check('meter: 40 random stranger pairs: at most 1 floods by luck', floods <= 1, `${floods} flooded, worst peak ${worst.toFixed(2)}`);
 }
 
-// ---- trend mode (default): coming together + moving together ----
+// ---- trend mode (optional, ?mode=trend): coming together + moving together ----
+const TREND = { mode: 'trend' };
 // beat train whose AVERAGE heart rate can change over time (baseAt(seconds)),
 // with breathing wobble amp (bpm) at periodS, starting at breath phase phase0
 function breathing2(baseAt, amp, periodS, phase0, seconds, jitter = 15) {
@@ -258,7 +259,7 @@ function breathing2(baseAt, amp, periodS, phase0, seconds, jitter = 15) {
   return out;
 }
 function runMeter(A, B, opts = {}) {
-  const m = new BondMeter(opts);
+  const m = new BondMeter({ ...TREND, ...opts });
   const all = [...A.map((t) => ['A', t]), ...B.map((t) => ['B', t])].sort((x, y) => x[1] - y[1]);
   let floodedAt = null, peak = 0;
   for (const [who, t] of all) { m.beat(who, t); peak = Math.max(peak, m.bond); if (m.flooded && floodedAt === null) floodedAt = t; }
@@ -299,15 +300,15 @@ const ramp = (from, to, t0, t1) => (t) => from + (to - from) * Math.min(1, Math.
 }
 {
   // proportions matter: same timing, but one heart swings 5x more
-  const r1 = computeBond(breathing2(() => 72, 5, 10, 0, 45), breathing2(() => 72, 5, 10, 0, 45));
-  const r2 = computeBond(breathing2(() => 72, 6, 10, 0, 45), breathing2(() => 72, 1.5, 10, 0, 45));
+  const r1 = computeBond(breathing2(() => 72, 5, 10, 0, 45), breathing2(() => 72, 5, 10, 0, 45), TREND);
+  const r2 = computeBond(breathing2(() => 72, 6, 10, 0, 45), breathing2(() => 72, 1.5, 10, 0, 45), TREND);
   check('trend: very different swing sizes score lower', r2.breath !== null && r2.breath < r1.breath * 0.6, `similar ${r1.breath?.toFixed(2)} vs 4x different ${r2.breath?.toFixed(2)}`);
 }
 {
   // lag tolerance: one heart follows the other 1.5 s later
   const A = breathing2(() => 72, 4, 10, 0, 60);
   const B = breathing2(() => 76, 4, 10, -2 * Math.PI * 1.5 / 10, 60);
-  const r = computeBond(A, B);
+  const r = computeBond(A, B, TREND);
   check('trend: 1.5 s lag still counts as moving together', r.breath > 0.8, `move ${r.breath?.toFixed(2)}, lag ${r.lagMs} ms`);
 }
 {

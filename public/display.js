@@ -27,8 +27,8 @@
   if (params.has('window')) opts.windowMs = Number(params.get('window')) * 1000;
   if (params.has('maxLag')) opts.maxLagMs = Number(params.get('maxLag')) * 1000;
   if (params.get('breath') === '0') opts.useBreath = false;
-  // ?mode=classic brings back the old scoring (tempo lock OR breathing together)
-  if (params.get('mode') === 'classic') opts.mode = 'classic';
+  // ?mode=trend: stricter scoring that needs the averages close AND moving together (see bond.js)
+  if (params.get('mode') === 'trend') opts.mode = 'trend';
   const meter = new Bond.BondMeter(opts);
   // the two bars mean different things in the new (trend) scoring
   if (meter.opts.mode !== 'classic') {
