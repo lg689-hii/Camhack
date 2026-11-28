@@ -43,6 +43,8 @@ Leave it running and press Ctrl+C to stop. Recordings go to `recordings/`.
 
 Under the hearts, **Your heart-rate waves** draws both heart rates over the last 30 s, each around its own pace and on its own scale, with the guide's in-breaths shaded. Two hearts at 60 and 80 bpm can still rise and fall together, and that is what the breath part of the bond scores. The score lets the two waves be offset by a little (each heart reacts to the breath with its own delay, often 1–2 s): up to `maxLag` (2 s), and never more than 15% of a breath, so opposite waves can't be lined up. `?maxLag=0` turns this off, and `npm run analyse -- file.jsonl --maxLag=0` compares a recording without it.
 
+**Install it like an app:** on the phone, use the browser's *Add to Home Screen* (Safari: Share → Add to Home Screen; Chrome: ⋮ → Install app). It then opens full-screen from its own icon, with no browser bars, and remembers whether it's heart A or B. The big screen can be installed the same way from a desktop browser (it opens full-screen). Heart style, colour and the technical details are under the settings button (top right) on the phone.
+
 The phone page first shows how to hold the finger. Then it shows the live camera view in a circle: it should glow evenly red when the finger is right. The ring around it fills blue while the pulse is being found, then turns green (good signal) or amber (unsteady). Below that are tips for what's wrong, worked out from what the camera sees: lens only partly covered, too dark (pressing too hard, or no light), too bright, finger moving, pulse too faint, cold fingers. A live waveform with beat markers sits underneath, and "Technical details" has the debug numbers.
 
 ## Big screen keys

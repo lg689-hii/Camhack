@@ -273,6 +273,7 @@
       window.scrollTo(0, 0);
     }
     document.body.classList.toggle('immersive', immersive);
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', immersive ? '#1f3029' : '#f5f3eb');
     $('fsToggle').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
     $('connectionCount').textContent = sim ? 'Simulated beats' : connected + ' of 2 connected';
     $('rhythmToggle').setAttribute('aria-pressed', showRhythm);
