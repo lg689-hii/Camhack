@@ -51,6 +51,7 @@ The phone page first shows how to hold the finger. Then it shows the live camera
 |---|---|
 | **G** | breathing guide on/off (it also starts by itself; also shown on both phones) |
 | **[** / **]** | guide slower / faster (breaths per minute) |
+| **B** | music on/off: a generated soundscape that breathes with the guide (also the **Music** button) |
 | **M** | heartbeat sound on/off (A on the left speaker, B on the right) |
 | **R** | reset the bond to 0 |
 | **N** | start a new round: resets the bond and marks the recording |
@@ -58,6 +59,16 @@ The phone page first shows how to hold the finger. Then it shows the live camera
 | **T** | show/hide the rhythm panel at the bottom (beats timeline, speed ruler, phase dial) |
 | **D** | show/hide the debug numbers (hidden by default, or `?debug=1`) |
 | **F** | fullscreen |
+
+## Music
+
+**Music** (button at the bottom, or **B**) plays a calm soundscape from the big screen's speakers. Nothing is a recording: it's all generated in the browser by `public/music.js`, so it fits any breathing speed and needs no licence. It follows the breathing guide:
+- a low drone that is always there
+- a pad that opens up and rises to a brighter chord as you breathe in, and settles back as you breathe out
+- a soft "wave" of noise that rolls in and out with the breath
+- a high shimmer that grows with the bond, and a slow bell bloom when the hearts reach **In sync**
+
+The sound runs about 0.8 s ahead of the circle, so it swells together with it. The browser only allows sound after a click or key press, so press **Music** or **B** once. To use your own track instead of the generated chords, put the file in `public/` and open `display?track=yourfile.mp3`. It loops and still swells with the breath.
 
 ## The rhythm panel (bottom of the big screen)
 

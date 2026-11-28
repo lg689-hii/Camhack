@@ -7,6 +7,7 @@
 //   rate, on, off, fade                                      meter behaviour, see bond.js
 //   minCorr, minSwing   when one breath counts as "followed" (the green dots)
 //   autoguide=0   don't start the breathing guide by itself when both fingers are on
+//   track=x.mp3   music (key B) plays this file from public/ on a loop instead of the generated pad
 //   debug=1       show the numbers (also key D)
 //   rhythm=0      hide the bottom panel that pictures rate match and phase lock (also key T)
 //
@@ -34,6 +35,7 @@
   };
   let guide = { on: false, rate: Number(params.get('guide')) || 6, t0: 0 };
   let wasFlooded = false;
+  let musicOn = false, ambient = null; // music.js soundscape, see "music" below
   let round = 0;
   let showDebug = params.get('debug') === '1';
   const followOpts = {};
@@ -254,6 +256,7 @@
     $('rhythmToggle').setAttribute('aria-pressed', showRhythm);
     $('guideToggle').setAttribute('aria-pressed', guide.on);
     $('soundToggle').setAttribute('aria-pressed', soundOn);
+    $('musicToggle').setAttribute('aria-pressed', musicOn);
     for (const k of ['A', 'B']) {
       const p = P[k];
       $('bpm' + k).toggleAttribute('data-empty', !live(k) || !p.bpm);
@@ -303,7 +306,7 @@
       `clock rtt ${net.rtt ?? '-'} ms · guide ${guide.on ? guide.rate + '/min' : 'off'} · sound ${soundOn ? 'on' : 'off'}${sim ? ' · SIM' : ''}`;
 
     $('flood').classList.toggle('on', meter.flooded);
-    if (meter.flooded && !wasFlooded) chime();
+    if (meter.flooded && !wasFlooded) { chime(); if (musicOn && ambient) ambient.bloom(); }
     if (rec && meter.flooded !== wasFlooded) rec.event(meter.flooded ? 'sync' : 'unsync', { bond: Math.round(meter.bond * 100) / 100 });
     wasFlooded = meter.flooded;
   }
@@ -411,7 +414,14 @@
       const ph = breathPhase(guide, net.serverNow());
       ring.style.transform = `scale(${(0.62 + 0.38 * ph.size).toFixed(3)})`;
       $('breathtext').textContent = ph.inhale ? 'breathe in' : 'breathe out';
-    } else $('breathtext').textContent = '';
+      if (ambient) { // the sound takes ~1 s to swell, so drive it a little ahead of the circle
+        const ahead = breathPhase(guide, net.serverNow() + 800);
+        ambient.update({ guideOn: true, size: ahead.size, inhale: ahead.inhale, bond: meter.bond });
+      }
+    } else {
+      $('breathtext').textContent = '';
+      if (ambient) ambient.update({ guideOn: false, bond: meter.bond });
+    }
     requestAnimationFrame(animateGuide);
   })();
 
@@ -660,6 +670,16 @@
     setGuide(!guide.on, guide.rate);
     render();
   }
+  // ---- music: a generated soundscape that breathes with the guide (music.js)
+  const track = /^[\w.-]+\.(mp3|ogg|wav|m4a)$/i.test(params.get('track') || '') ? params.get('track') : null;
+  function toggleMusic() {
+    musicOn = !musicOn;
+    ensureAudio();
+    if (!ambient) ambient = new Ambient(ac, { track });
+    if (musicOn) ambient.start(); else ambient.stop();
+    render();
+  }
+  $('musicToggle').addEventListener('click', toggleMusic);
   function toggleSound() {
     soundOn = !soundOn;
     if (soundOn) ensureAudio();
@@ -760,6 +780,7 @@
     else if (k === '[') setGuide(true, guide.rate - 1);
     else if (k === ']') setGuide(true, guide.rate + 1);
     else if (k === 'm') toggleSound();
+    else if (k === 'b') toggleMusic();
     else if (k === 'r') resetRound();
     else if (k === 'e') openRuns();
     else if (k === 'n') { round++; net.send({ type: 'mark', label: `round ${round}` }); resetRound(); flash(`round ${round}`); }
