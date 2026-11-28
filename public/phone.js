@@ -25,6 +25,18 @@
   let wakeLock = null;
   // raw brightness samples, sent in batches so sessions can be re-analysed later
   let rawBatch = [];
+  // what the camera sees, for the tips (updated every frame)
+  const diag = {
+    coverage: 0,      // fraction of the image that looks like a lit fingertip (0..1)
+    saturated: 0,     // fraction of pixels blown out to full red
+    brightness: 0,    // mean of r, g, b (0..255)
+    movedAt: -1e9,    // last time the brightness jumped (finger moved)
+    fingerSince: null, // when the finger was put on
+    lastBeatAt: -1e9,
+  };
+  let prevLevel = null;
+  let looping = false;
+  let cameraError = null;
 
   const net = Net(() => ({ type: 'hello', role: 'phone', player }), onMessage, () => render());
 
@@ -56,7 +68,8 @@
         },
       });
     } catch (e) {
-      $('msg').textContent = 'Camera blocked: ' + e.message + ' (the page must be opened over https)';
+      cameraError = e;
+      render();
       return;
     }
     video.srcObject = stream;
@@ -71,9 +84,17 @@
         } else torch = 'not supported';
       } catch (e) { torch = 'failed: ' + e.message; }
     }
+    cameraError = null;
+    video.classList.toggle('mirror', useScreenLight);
     det.r.reset(); det.g.reset();
     keepAwake();
-    loop();
+    if (!looping) { looping = true; loop(); } // one frame loop, even if the camera is restarted
+  }
+  function showMeasuring() {
+    $('howto').style.display = 'none';
+    $('start').style.display = 'none';
+    $('viewer').classList.add('on');
+    $('wave').classList.add('on');
   }
 
   // the screen must not sleep mid-measurement. The lock is dropped whenever
@@ -88,12 +109,12 @@
 
   $('takeback').onclick = () => { replaced = false; net.reconnect(); render(); };
 
-  $('start').onclick = () => { $('start').style.display = 'none'; startCamera(); };
+  $('start').onclick = () => { showMeasuring(); startCamera(); };
   $('screenlight').onclick = () => {
     useScreenLight = !useScreenLight;
     document.body.classList.toggle('screenlight', useScreenLight);
     $('screenlight').textContent = useScreenLight ? 'Back to rear camera + torch' : 'No torch? Use front camera + screen light';
-    $('start').style.display = 'none';
+    showMeasuring();
     startCamera();
   };
 
@@ -112,15 +133,34 @@
     lastFrameT = t;
     gctx.drawImage(video, 0, 0, grab.width, grab.height);
     const px = gctx.getImageData(0, 0, grab.width, grab.height).data;
-    let r = 0, g = 0, b = 0;
+    let r = 0, g = 0, b = 0, red = 0, sat = 0;
     const n = px.length / 4;
-    for (let i = 0; i < px.length; i += 4) { r += px[i]; g += px[i + 1]; b += px[i + 2]; }
+    for (let i = 0; i < px.length; i += 4) {
+      const pr = px[i], pg = px[i + 1], pb = px[i + 2];
+      r += pr; g += pg; b += pb;
+      if (pr > 40 && pr > 1.6 * pg && pr > 1.6 * pb) red++; // this pixel looks like lit skin
+      if (pr >= 250) sat++;
+    }
     r /= n; g /= n; b /= n;
     lastRGB = [r, g, b];
+    diag.coverage = red / n;
+    diag.saturated = sat / n;
+    diag.brightness = (r + g + b) / 3;
+    // movement: a pulse changes brightness by well under 1% between frames,
+    // a finger shifting changes it by several %
+    const level = r + g;
+    if (prevLevel !== null && Math.abs(level - prevLevel) > 0.03 * prevLevel) diag.movedAt = t;
+    prevLevel = level;
 
-    // a fingertip lit from behind looks almost entirely red
-    const nowFinger = r > 40 && r > 1.6 * g && r > 1.6 * b;
-    if (nowFinger !== finger) { finger = nowFinger; if (!finger) { det.r.reset(); det.g.reset(); } }
+    // a fingertip lit from behind looks almost entirely red, all over the
+    // picture (a half-covered lens can still look red on average).
+    // Slightly easier to stay on than to get on, so it doesn't flicker.
+    const nowFinger = r > 40 && r > 1.6 * g && r > 1.6 * b && diag.coverage > (finger ? 0.6 : 0.8);
+    if (nowFinger !== finger) {
+      finger = nowFinger;
+      diag.fingerSince = finger ? t : null;
+      if (!finger) { det.r.reset(); det.g.reset(); }
+    }
     if (!finger) { drawWave(); return; }
 
     rawBatch.push([Math.round((t + net.offset) * 10) / 10, +r.toFixed(2), +g.toFixed(2), +b.toFixed(2)]);
@@ -136,8 +176,9 @@
   }
 
   function onBeat(beat) {
-    $('heart').classList.add('beat');
-    setTimeout(() => $('heart').classList.remove('beat'), 120);
+    diag.lastBeatAt = beat.t;
+    $('heart').classList.add('beat'); $('lens').classList.add('beat');
+    setTimeout(() => { $('heart').classList.remove('beat'); $('lens').classList.remove('beat'); }, 120);
     if (beat.bpm) {
       net.send({ type: 'beat', t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality });
     }
@@ -146,22 +187,85 @@
 
   function current() { return det[channel]; }
 
+  // What to tell the person, from what the camera sees. Returns the headline,
+  // a few concrete tips, and how the ring should look. The thresholds are
+  // first guesses: check them against the recordings from real phones.
+  function advise() {
+    const d = current();
+    const now = performance.timeOrigin + performance.now();
+    const tips = [];
+    const tip = (ic, text, kind = 'warn') => tips.push({ ic, text, kind });
+    const lightOn = useScreenLight || torch === 'on';
+    const cam = useScreenLight ? 'front camera' : 'camera and torch';
+
+    if (replaced) return { msg: `Another phone joined as player ${player}`, tips: [{ ic: '📱', text: 'This phone has stopped sending. Tap below to use it again.', kind: 'warn' }], ring: 'idle', progress: 0 };
+    if (cameraError) {
+      tip('🔒', 'Allow camera access when the browser asks. The page must be opened from the https link (the QR code on the big screen).');
+      tip('↻', 'If you said no before: reload the page, or allow the camera in the browser\'s site settings.');
+      return { msg: 'Camera blocked', tips, ring: 'idle', progress: 0 };
+    }
+    if (!stream) return { msg: '', tips: [], ring: 'idle', progress: 0 };
+
+    if (!finger) {
+      if (diag.coverage > 0.15) {
+        tip('👆', 'Slide your finger so it covers the whole lens. Part of the circle still shows the room.');
+        if (!useScreenLight) tip('🔦', 'Cover the torch too: the light has to shine through your finger into the camera.');
+        return { msg: 'Almost: cover the whole camera', tips, ring: 'idle', progress: 0 };
+      }
+      if (diag.brightness < 25) {
+        if (lightOn) tip('🤏', 'It\'s very dark: you may be pressing too hard. Touch lightly so light can pass through.');
+        else tip('💡', 'There\'s no light behind your finger. Tap "No torch? Use front camera + screen light" below, or hold your finger towards a bright lamp.');
+        return { msg: 'Too dark to see your pulse', tips, ring: 'idle', progress: 0 };
+      }
+      tip('👆', `Cover the ${cam} with the pad of your fingertip.`, 'ok');
+      if (!useScreenLight && torch !== 'on') tip('💡', 'Your torch didn\'t turn on. Hold your finger towards a bright light, or tap "No torch?" below.');
+      return { msg: `Cover the ${cam}`, tips, ring: 'idle', progress: 0 };
+    }
+
+    // a finger is on: what could make the pulse hard to read?
+    const fingerFor = diag.fingerSince ? now - diag.fingerSince : 0;
+    if (now - diag.movedAt < 1500) tip('✋', 'You moved. Rest your hand and phone on a table and keep still.');
+    if (diag.saturated > 0.4) tip('☀️', 'Too much light: press a little more firmly so your whole fingertip touches the glass.');
+    else if (lastRGB[0] < 80) tip('🤏', 'Quite dark: you may be pressing too hard. Ease off, so blood can flow.');
+    if (fingerFor > 4000 && d.amp < d.minAmp) tip('〰️', 'The pulse is too faint to see. Press slightly firmer, and make sure the torch is under your fingertip.');
+    if (!d.bpm && fingerFor > 8000) {
+      tip('🔥', 'Cold fingers give a weak pulse: rub your hands together and try again.');
+      tip('☝️', 'Try another finger: the index or middle finger usually works best.');
+    }
+    // quality is held low until 4 intervals are in, so only judge it after that
+    const settled = d.bpm && d.ibis.length >= 4;
+    if (settled && d.quality < 0.4) tip('🧘', 'Your pulse looks uneven. Keep still and breathe calmly; it settles in a few seconds.');
+    if (d.bpm && now - diag.lastBeatAt > 2500 && fingerFor > 3000) tip('👆', 'Lost the pulse. Keep your finger where it was and wait a moment.');
+
+    const found = Math.min(1, d.ibis.length / 4); // how far along finding the pulse is
+    if (!settled) {
+      if (!tips.length) tip('⏳', 'Keep still: it takes about 10 seconds.', 'ok');
+      return { msg: 'Finding your pulse…', tips, ring: 'finding', progress: Math.max(0.06, found) };
+    }
+    if (d.quality < 0.4) return { msg: 'Hold still…', tips, ring: 'bad', progress: 1 };
+    if (!tips.length) tip('❤', 'Great signal. Keep your finger here and look at the big screen.', 'ok');
+    return { msg: d.quality < 0.65 ? 'Got your pulse' : 'Got your pulse ❤', tips, ring: d.quality < 0.65 ? 'fair' : 'good', progress: 1 };
+  }
+
+  const RING_COLOURS = { idle: 'transparent', finding: 'var(--blue)', bad: 'var(--warn)', fair: 'var(--blue)', good: 'var(--ok)' };
+  const CIRC = 2 * Math.PI * 45;
+  let lastTipsHtml = '';
+
   function render() {
     const d = current();
+    const a = advise();
     $('bpm').textContent = finger && d.bpm ? Math.round(d.bpm) : '--';
-    let msg;
-    if (replaced) msg = 'Another phone joined as player ' + player + '. This one has stopped sending.';
-    else if (!stream) msg = 'Press start, then cover the back camera AND torch with your fingertip.';
-    else if (!finger) msg = useScreenLight ? 'Cover the FRONT camera with your fingertip.' : 'Cover the camera and torch fully with your fingertip.';
-    else if (!d.bpm) msg = 'Hold still… finding your pulse';
-    else if (d.quality < 0.4) msg = 'Hold still, press lightly';
-    else msg = 'Got it ❤';
-    $('msg').textContent = msg;
+    $('msg').textContent = a.msg;
+    const html = a.tips.slice(0, 3).map((t) => `<li class="${t.kind}"><span class="ic">${t.ic}</span><span>${t.text}</span></li>`).join('');
+    if (html !== lastTipsHtml) { $('tips').innerHTML = html; lastTipsHtml = html; } // don't flicker
+    const fg = $('ringfg');
+    fg.style.stroke = RING_COLOURS[a.ring];
+    fg.style.strokeDashoffset = (CIRC * (1 - a.progress)).toFixed(1);
     $('takeback').style.display = replaced ? '' : 'none';
     $('debug').innerHTML =
       `player ${player} · server ${net.connected ? 'connected' : 'DISCONNECTED'} · clock offset ${Math.round(net.offset)} ms (rtt ${net.rtt ?? '-'})<br>` +
       `torch: ${useScreenLight ? 'screen light' : torch} · channel ${channel} · quality ${d.quality.toFixed(2)}<br>` +
-      `samples sent ${samplesSent} · rgb ${lastRGB.map((x) => x.toFixed(0)).join(', ')} · finger ${finger}`;
+      `signal ${d.amp.toFixed(3)} (min ${d.minAmp}) · coverage ${(diag.coverage * 100).toFixed(0)}% · samples sent ${samplesSent} · rgb ${lastRGB.map((x) => x.toFixed(0)).join(', ')} · finger ${finger}`;
   }
 
   let samplesSent = 0;
@@ -177,7 +281,7 @@
 
   function drawWave() {
     const W = wave.width, H = wave.height;
-    wctx.fillStyle = '#000'; wctx.fillRect(0, 0, W, H);
+    wctx.clearRect(0, 0, W, H);
     const sig = current().sig;
     if (sig.length < 2) return;
     const t1 = sig[sig.length - 1].t, t0 = t1 - 5000;

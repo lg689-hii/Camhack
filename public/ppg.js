@@ -21,6 +21,10 @@
       this.refractoryMs = opts.refractoryMs ?? 330; // max ~180 bpm
       this.minIbi = opts.minIbi ?? 333;            // 180 bpm
       this.maxIbi = opts.maxIbi ?? 1500;           // 40 bpm
+      // smallest pulse we believe, as peak-to-peak brightness of the cleaned
+      // signal (0..255 scale). Below this it's camera noise, not a heartbeat:
+      // a still picture otherwise produces perfectly regular fake "beats".
+      this.minAmp = opts.minAmp ?? 0.08;
       this.reset();
     }
 
@@ -35,6 +39,7 @@
       this.beats = [];
       this.bpm = null;
       this.quality = 0;
+      this.amp = 0;         // peak-to-peak of the cleaned signal over the last 3 s
     }
 
     // Push one sample. t in ms, v = mean brightness. Returns a beat
@@ -70,6 +75,12 @@
       this.sig.push({ t, v: sm });
       while (this.sig.length && this.sig[0].t < t - 6000) this.sig.shift();
 
+      let lo = Infinity, hi = -Infinity;
+      for (let i = this.sig.length - 1; i >= 0 && this.sig[i].t >= t - 3000; i--) {
+        const x = this.sig[i].v; if (x < lo) lo = x; if (x > hi) hi = x;
+      }
+      this.amp = hi - lo;
+
       // need a little history before trusting anything
       if (this.raw.length < 10 || this.sig.length < 4) return null;
 
@@ -91,6 +102,7 @@
       let max = 0;
       for (const s of this.slope) if (s.t >= t - 2500 && s.v > max) max = s.v;
       if (b < 0.5 * max) return null;
+      if (this.amp < this.minAmp) return null; // too weak to be a real pulse
 
       const tb = this.slope[m - 2].t;
       // refractory period: ignore anything too soon after the last beat.

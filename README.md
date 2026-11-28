@@ -17,7 +17,7 @@ You need `cloudflared` installed, e.g. `sudo pacman -S cloudflared` on Arch, or 
 3. No torch (likely on iPhone)? Tap **"No torch? Use front camera + screen light"** and cover the front camera instead.
 4. Press **G** on the laptop for the breathing guide and breathe along with it together.
 
-The phone page shows a debug view: a live waveform with white beat markers, bpm, quality, torch status and clock offset.
+The phone page first shows how to hold the finger. Then it shows the live camera view in a circle: it should glow evenly red when the finger is right. The ring around it fills blue while the pulse is being found, then turns green (good signal) or amber (unsteady). Below that are tips for what's wrong, worked out from what the camera sees: lens only partly covered, too dark (pressing too hard, or no light), too bright, finger moving, pulse too faint, cold fingers. A live waveform with beat markers sits underneath, and "Technical details" has the debug numbers.
 
 ## Big screen keys
 

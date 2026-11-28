@@ -5,47 +5,117 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Heart Sync – phone</title>
 <style>
-  body { margin: 0; font-family: system-ui, sans-serif; background: #111; color: #eee; text-align: center; }
-  body.screenlight { background: #fff; color: #111; }
-  main { padding: 16px; display: flex; flex-direction: column; gap: 12px; align-items: center; }
-  h1 { margin: 4px 0; font-size: 22px; }
-  .row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
-  button { font: inherit; font-size: 18px; padding: 12px 18px; border-radius: 12px; border: 0; background: #333; color: #fff; }
-  button.on { background: #e0245e; }
-  #start { font-size: 22px; padding: 18px 28px; background: #e0245e; }
-  #bpm { font-size: 64px; font-weight: 700; line-height: 1; }
-  #heart { width: 90px; height: 90px; transition: transform 0.08s; }
-  #heart.beat { transform: scale(1.25); }
-  #msg { font-size: 18px; min-height: 1.4em; }
-  #wave { width: 100%; max-width: 480px; height: 120px; background: #000; border-radius: 8px; }
-  .small { font-size: 13px; opacity: 0.75; font-family: ui-monospace, monospace; }
-  video, #grab { display: none; }
-  #guide { width: 100%; max-width: 480px; }
-  #guidetext { font-size: 20px; margin-bottom: 6px; }
-  #guidebar { height: 14px; background: #333; border-radius: 7px; overflow: hidden; }
-  #guidefill { height: 100%; width: 0; background: #7cc4ff; }
-  body.screenlight #guidebar { background: #ddd; }
+  :root { --bg: #2b2e36; --card: #363a44; --text: #f1f1f4; --muted: #a9adb8; --accent: #e0245e; --blue: #7cc4ff; --ok: #4cd18a; --warn: #ffb547; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); text-align: center; -webkit-tap-highlight-color: transparent; }
+  body.screenlight { background: #fff; color: #111; --card: #eee; --muted: #555; }
+  main { padding: 14px 16px 28px; display: flex; flex-direction: column; gap: 14px; align-items: center; max-width: 480px; margin: 0 auto; }
+  header { width: 100%; display: flex; justify-content: space-between; align-items: center; }
+  h1 { margin: 0; font-size: 20px; }
+  .seg { display: flex; background: var(--card); border-radius: 10px; padding: 3px; }
+  .seg button { font: inherit; font-size: 15px; padding: 7px 14px; border-radius: 8px; border: 0; background: none; color: var(--muted); }
+  .seg button.on { background: var(--accent); color: #fff; }
+  button.big { font: inherit; font-size: 20px; font-weight: 600; padding: 16px 28px; border-radius: 14px; border: 0; background: var(--accent); color: #fff; width: 100%; }
+  button.plain { font: inherit; font-size: 15px; padding: 10px 14px; border-radius: 10px; border: 0; background: var(--card); color: var(--text); }
+
+  /* how-to card, shown before start */
+  #howto { background: var(--card); border-radius: 16px; padding: 16px; width: 100%; text-align: left; }
+  #howto svg { display: block; width: 190px; height: auto; margin: 0 auto 10px; }
+  #howto ol { margin: 0; padding-left: 22px; line-height: 1.45; font-size: 16px; }
+  #howto li { margin-bottom: 6px; }
+  #howto b { color: var(--blue); }
+
+  /* round live camera view with a progress ring */
+  #viewer { position: relative; width: min(78vw, 300px); aspect-ratio: 1; display: none; }
+  #viewer.on { display: block; }
+  #ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+  #ring circle { fill: none; stroke-width: 9; }
+  #ringbg { stroke: #fff; opacity: 0.92; }
+  body.screenlight #ringbg { stroke: #ddd; }
+  #ringfg { stroke: var(--blue); stroke-linecap: butt; transition: stroke-dashoffset 0.4s, stroke 0.4s; }
+  #lens { position: absolute; inset: 9.5%; border-radius: 50%; overflow: hidden; background: #000; transition: transform 0.09s; }
+  #lens.beat { transform: scale(1.035); }
+  #video { width: 100%; height: 100%; object-fit: cover; filter: blur(1.5px) saturate(1.2); }
+  #video.mirror { transform: scaleX(-1); }
+  #readout { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 6px; color: #fff; text-shadow: 0 1px 8px rgba(0,0,0,0.45); pointer-events: none; }
+  #bpm { font-size: clamp(64px, 22vw, 92px); font-weight: 200; line-height: 1; font-variant-numeric: tabular-nums; }
+  #heart { width: 30px; height: 30px; opacity: 0.9; transition: transform 0.08s; }
+  #heart.beat { transform: scale(1.35); }
+  #bpmunit { position: absolute; bottom: 24%; left: 0; right: 0; font-size: 14px; letter-spacing: 2px; color: #fff; opacity: 0.8; text-shadow: 0 1px 6px rgba(0,0,0,0.5); }
+
+  #msg { font-size: 21px; font-weight: 600; min-height: 1.3em; }
+  #tips { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 8px; }
+  #tips li { background: var(--card); border-radius: 12px; padding: 10px 12px; text-align: left; font-size: 15px; line-height: 1.35; display: flex; gap: 10px; align-items: flex-start; }
+  #tips li .ic { font-size: 18px; line-height: 1.2; }
+  #tips li.ok { border-left: 4px solid var(--ok); }
+  #tips li.warn { border-left: 4px solid var(--warn); }
+
+  #wave { width: 100%; height: 70px; background: rgba(0,0,0,0.25); border-radius: 10px; display: none; }
+  #wave.on { display: block; }
+  #guide { width: 100%; }
+  #guidetext { font-size: 20px; margin-bottom: 6px; color: var(--blue); }
+  #guidebar { height: 12px; background: var(--card); border-radius: 6px; overflow: hidden; }
+  #guidefill { height: 100%; width: 0; background: var(--blue); }
+  details { width: 100%; text-align: left; color: var(--muted); }
+  summary { font-size: 13px; cursor: pointer; }
+  .small { font-size: 12px; font-family: ui-monospace, monospace; line-height: 1.5; }
+  #grab { display: none; }
 </style>
 </head>
 <body>
 <main>
-  <h1>Heart Sync</h1>
-  <div class="row">
-    <button id="pA">Player A</button>
-    <button id="pB">Player B</button>
+  <header>
+    <h1>Heart Sync</h1>
+    <div class="seg"><button id="pA">Player A</button><button id="pB">Player B</button></div>
+  </header>
+
+  <section id="howto">
+    <!-- the back of a phone: a fingertip resting over the camera lens and the torch -->
+    <svg viewBox="20 0 200 230" aria-label="Fingertip covering the back camera and torch">
+      <rect x="40" y="8" width="120" height="214" rx="22" fill="#1d1f25" stroke="#5a5f6b" stroke-width="3"/>
+      <rect x="54" y="22" width="54" height="74" rx="14" fill="#2a2d35" stroke="#5a5f6b" stroke-width="2"/>
+      <circle cx="81" cy="44" r="13" fill="#0c0d10" stroke="#777" stroke-width="2"/>
+      <circle cx="81" cy="44" r="5" fill="#2b3a55"/>
+      <circle cx="81" cy="76" r="9" fill="#0c0d10" stroke="#777" stroke-width="2"/>
+      <circle cx="98" cy="60" r="5" fill="#fff6c8"/>
+      <!-- finger -->
+      <path d="M60 228 L60 66 Q60 30 86 30 Q112 30 112 66 L112 228 Z" fill="#e9a58a" fill-opacity="0.88" stroke="#c98068" stroke-width="2"/>
+      <path d="M72 62 Q72 42 86 42 Q100 42 100 62 Q100 74 86 74 Q72 74 72 62 Z" fill="#f6c9b6" fill-opacity="0.8"/>
+      <circle cx="98" cy="60" r="14" fill="#ff5a3c" fill-opacity="0.35"/>
+      <text x="168" y="40" font-size="13" fill="#a9adb8" font-family="system-ui">camera</text>
+      <text x="168" y="70" font-size="13" fill="#a9adb8" font-family="system-ui">torch</text>
+      <path d="M165 36 L94 44 M165 66 L108 61" stroke="#a9adb8" stroke-width="1.2"/>
+    </svg>
+    <ol>
+      <li>Rest your hand and phone on a table or your knee.</li>
+      <li>Cover the <b>back camera and the torch</b> with the soft pad of your fingertip.</li>
+      <li>Touch <b>lightly</b>, don't squeeze. The circle should glow evenly red.</li>
+      <li>Hold still for about 10 seconds while we find your pulse.</li>
+    </ol>
+  </section>
+
+  <button id="start" class="big">Start</button>
+
+  <div id="viewer">
+    <svg id="ring" viewBox="0 0 100 100" aria-hidden="true">
+      <circle id="ringbg" cx="50" cy="50" r="45"/>
+      <circle id="ringfg" cx="50" cy="50" r="45" stroke-dasharray="282.74" stroke-dashoffset="282.74"/>
+    </svg>
+    <div id="lens"><video id="video" playsinline muted autoplay></video></div>
+    <div id="readout">
+      <span id="bpm">--</span>
+      <svg id="heart" viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M12 21s-7.5-4.6-10-9.3C.4 8.3 2.4 4 6.2 4c2.2 0 3.6 1.2 4.4 2.4C11.4 5.2 12.8 4 15 4c3.8 0 5.8 4.3 4.2 7.7C19.5 16.4 12 21 12 21z"></path></svg>
+    </div>
+    <div id="bpmunit">BPM</div>
   </div>
-  <button id="start">Start</button>
-  <div id="msg">Press start, then cover the back camera AND torch with your fingertip.</div>
-  <button id="takeback" style="display:none">Use this phone instead</button>
+
+  <div id="msg"></div>
+  <ul id="tips"></ul>
+  <button id="takeback" class="plain" style="display:none">Use this phone instead</button>
   <div id="guide" style="display:none"><div id="guidetext"></div><div id="guidebar"><div id="guidefill"></div></div></div>
-  <svg id="heart" viewBox="0 0 24 24" aria-hidden="true"><path fill="#e0245e" d="M12 21s-7.5-4.6-10-9.3C.4 8.3 2.4 4 6.2 4c2.2 0 3.6 1.2 4.4 2.4C11.4 5.2 12.8 4 15 4c3.8 0 5.8 4.3 4.2 7.7C19.5 16.4 12 21 12 21z"></path></svg>
-  <div id="bpm">--</div>
-  <canvas id="wave" width="480" height="120"></canvas>
-  <div class="row">
-    <button id="screenlight">No torch? Use front camera + screen light</button>
-  </div>
-  <div id="debug" class="small"></div>
-  <video id="video" playsinline muted autoplay></video>
+  <canvas id="wave" width="480" height="70"></canvas>
+  <button id="screenlight" class="plain">No torch? Use front camera + screen light</button>
+  <details><summary>Technical details</summary><div id="debug" class="small"></div></details>
   <canvas id="grab" width="40" height="30"></canvas>
 </main>
 <script src="ppg.js"></script>
