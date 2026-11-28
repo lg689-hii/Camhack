@@ -341,23 +341,56 @@
   // a heart goes quiet, and has hysteresis on the "IN SYNC" moment so it
   // doesn't flicker around the threshold. Shared by the display and the
   // offline analysis tool, so both behave identically.
+  // Difficulty: how high the bond must get, how fast it can rise, and how long
+  // it must stay "in sync" before the round is won (holdMs).
+  const LEVELS = {
+    gentle: { label: 'Gentle', on: 0.85, off: 0.75, rate: 0.15, holdMs: 12000, cFull: 0.75 },
+    normal: { label: 'Normal', on: 0.9, off: 0.8, rate: 0.1, holdMs: 15000, cFull: 0.8 },
+    deep:   { label: 'Deep',   on: 0.9, off: 0.82, rate: 0.07, holdMs: 25000, cFull: 0.85 },
+  };
+  const levelOpts = (name) => { const l = LEVELS[name] || LEVELS.normal; const { label, ...o } = l; return o; };
+
+  // The meter the players see. It follows the raw score smoothly, fades when
+  // a heart goes quiet, and has hysteresis on the "IN SYNC" moment so it
+  // doesn't flicker around the threshold. Shared by the display, the phones
+  // and the offline analysis tool, so all behave identically.
+  //
+  // Hold to win: once in sync, the pair must STAY in sync for holdMs (the ring
+  // around the merged heart fills). Dropping out drains the ring twice as fast
+  // as it filled; `won` turns true when it is full. holdMs 0 = win on reaching sync.
   class BondMeter {
     constructor(opts = {}) {
       this.opts = { ...DEFAULTS, ...opts };
-      this.rate = opts.rate ?? 0.2;    // fraction of the way to raw, per beat
+      this.rate = opts.rate ?? 0.1;    // fraction of the way to raw, per beat
       this.on = opts.on ?? 0.9;        // flood turns on at this bond
       this.off = opts.off ?? 0.8;      // ... and off below this one
       this.fade = opts.fade ?? 0.93;   // per 250 ms while a heart is quiet
+      this.holdMs = opts.holdMs ?? 15000;
       this.keepMs = Math.max(40000, this.opts.windowMs + 10000);
       this.reset();
+    }
+    // switch difficulty mid-session (keeps the beats and the bond)
+    setLevel(name) {
+      const o = levelOpts(name);
+      this.rate = o.rate; this.on = o.on; this.off = o.off; this.holdMs = o.holdMs;
+      this.opts.cFull = o.cFull;
+      this.level = LEVELS[name] ? name : 'normal';
     }
     reset() {
       this.beats = { A: [], B: [] };
       this.bond = 0;
       this.flooded = false;
+      this.held = 0;    // ms spent in sync towards holdMs
+      this.won = false;
+      this.frozen = false;
       this.gap0 = null; // trend mode: gap between the average heart rates at the start of the round
       this.last = { raw: null, R: null, PLV: null, C: null, tempo: null, breath: null, spanMs: 0, wobbleA: null, wobbleB: null };
     }
+    // carry on after a pause (a phone dropped out): the old beats are stale, so
+    // start the heart-rate history again, but keep the bond and the hold where
+    // they were until there is enough new history to score
+    resume() { this.beats = { A: [], B: [] }; this.frozen = true; }
+    get hold() { return this.holdMs > 0 ? Math.min(1, this.held / this.holdMs) : (this.flooded ? 1 : 0); }
     // t is a beat time in the shared (server) clock
     beat(who, t) {
       const b = this.beats[who];
@@ -366,19 +399,25 @@
       const r = computeBond(this.beats.A, this.beats.B, { ...this.opts, gap0: this.gap0 });
       // trend mode: the starting gap is the first one measured on a full window
       if (this.gap0 === null && r.gap !== undefined && (r.spanMs || 0) >= this.opts.convWindowMs * 0.75) this.gap0 = r.gap;
+      // after a pause: hold the bond where it was until the breath score is back
+      if (this.frozen && r.breath !== null) this.frozen = false;
       if (r.raw !== null) {
         this.last = r;
-        this.bond += this.rate * (r.raw - this.bond); // rises gradually rather than jumping
+        if (!this.frozen) this.bond += this.rate * (r.raw - this.bond); // rises gradually rather than jumping
       }
       this._flood();
       return r;
     }
-    // call every 250 ms with whether each heart is live
-    tick(liveA, liveB) {
+    // call every dtMs (250 ms) with whether each heart is live
+    tick(liveA, liveB, dtMs = 250) {
       if (!liveA) this.beats.A = [];
       if (!liveB) this.beats.B = [];
       if (!liveA || !liveB) this.bond *= this.fade;
       this._flood();
+      if (this.won) return;
+      if (this.flooded) this.held += dtMs;
+      else this.held = Math.max(0, this.held - 2 * dtMs);
+      if (this.holdMs <= 0 ? this.flooded : this.held >= this.holdMs) this.won = true;
     }
     _flood() {
       if (!this.flooded && this.bond >= this.on) this.flooded = true;
@@ -386,7 +425,38 @@
     }
   }
 
-  const api = { computeBond, trendMove, rateFromBeats, phaseAt, plv, hrSeries, hrCoherence, breathFollow, BondMeter, DEFAULTS };
+  // Why is the bond dropping (or stuck)? Returns { who, key, text } or null.
+  // In: per player { live, finger, moved, quality, followed (last breath: true/false/null),
+  // wobble }, plus the meter's last result (C) and minWobble. Ordered by what
+  // matters most: no pulse, then a moving finger, a weak signal, a flat heart
+  // rate, someone off the breathing rhythm, and finally both drifting apart.
+  // names: how to say each person, e.g. { A: { s: 'You', p: 'Your' }, B: { s: 'Your partner', p: "Your partner's" } }
+  function explainDrop(p, L = {}, minWobble = 0.7, names) {
+    const ks = ['A', 'B'];
+    const n = (k) => (names && names[k]) || { s: k, p: k + "'s" };
+    for (const k of ks) if (!p[k].finger) return { who: k, key: 'finger', text: `${n(k).p} finger came off the camera` };
+    for (const k of ks) if (p[k].moved) return { who: k, key: 'moved', text: `${n(k).p} finger moved` };
+    for (const k of ks) if (!p[k].live) return { who: k, key: 'lost', text: `${n(k).p} pulse dropped out for a moment` };
+    for (const k of ks) if (p[k].quality !== undefined && p[k].quality !== null && p[k].quality < 0.4) return { who: k, key: 'weak', text: `${n(k).p} signal is weak` };
+    for (const k of ks) if (p[k].wobble !== null && p[k].wobble !== undefined && p[k].wobble < minWobble) return { who: k, key: 'flat', text: `${n(k).p} breathing doesn't show in the heartbeat yet` };
+    const off = ks.filter((k) => p[k].followed === false);
+    if (off.length === 1) return { who: off[0], key: 'rhythm', text: `${n(off[0]).s} drifted out of the breathing rhythm` };
+    if (off.length === 2) return { who: null, key: 'rhythm', text: 'You both drifted out of the breathing rhythm' };
+    if (L.C !== null && L.C !== undefined && L.C < 0.5) return { who: null, key: 'apart', text: 'Your heart-rate waves drifted apart' };
+    return null;
+  }
+  // what to do about it, for the person concerned (or both)
+  const DROP_TIPS = {
+    finger: 'Rest the fingertip back over the camera and torch.',
+    moved: 'Rest your hand and phone on something and keep still.',
+    lost: 'Keep the finger where it was: it comes back in a moment.',
+    weak: 'Press a little more gently, and keep the torch covered.',
+    flat: 'Breathe slower and deeper, all the way in and out.',
+    rhythm: 'Follow the circle: in as it grows, out as it shrinks.',
+    apart: 'Breathe with the circle together, slow and deep.',
+  };
+
+  const api = { computeBond, trendMove, rateFromBeats, phaseAt, plv, hrSeries, hrCoherence, breathFollow, BondMeter, LEVELS, levelOpts, explainDrop, DROP_TIPS, DEFAULTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Bond = api;
 })(typeof window !== 'undefined' ? window : globalThis);

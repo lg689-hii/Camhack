@@ -12,7 +12,8 @@
 //   debug=1       show the numbers (also key D)
 //   rhythm=0      hide the bottom panel that pictures rate match and phase lock (also key T)
 //
-// Keys: G guide on/off · [ ] guide slower/faster · M sound · R reset bond · T rhythm panel
+//   level=gentle|normal|deep   difficulty (also the Level button / key L); hold=15   seconds to hold "in sync" to win
+// Keys: G guide on/off · [ ] guide slower/faster · L level · M sound · R reset bond · T rhythm panel
 //       N mark a new round in the recording · D debug · F fullscreen
 (function () {
   'use strict';
@@ -32,7 +33,17 @@
   if (params.get('breath') === '0') opts.useBreath = false;
   // ?mode=trend: stricter scoring that needs the averages close AND moving together (see bond.js)
   if (params.get('mode') === 'trend') opts.mode = 'trend';
-  const meter = new Bond.BondMeter(opts);
+  // difficulty (?level=gentle|normal|deep, or the Level button / key L); other URL settings win over it
+  const LEVEL_NAMES = Object.keys(Bond.LEVELS);
+  let level = LEVEL_NAMES.includes(params.get('level')) ? params.get('level') : 'normal';
+  if (params.has('hold')) opts.holdMs = Number(params.get('hold')) * 1000;
+  const meter = new Bond.BondMeter({ ...Bond.levelOpts(level), ...opts });
+  meter.level = level;
+  function setLevel(name) {
+    level = name; meter.setLevel(name);
+    for (const k of ['on', 'off', 'rate', 'holdMs', 'cFull']) if (k in opts) { if (k === 'cFull') meter.opts.cFull = opts.cFull; else meter[k] = opts[k]; }
+    flash(`Level: ${Bond.LEVELS[name].label}`);
+  }
   // the two bars mean different things in the new (trend) scoring
   if (meter.opts.mode !== 'classic') {
     const lt = document.getElementById('lblTempo'), lb = document.getElementById('lblBreath');
@@ -55,7 +66,14 @@
   let bothLiveSince = null;
   // ---- the ending: reaching sync finishes the attempt ----
   let attemptStart = null; // when both pulses were first found (performance.now())
-  let finale = null;       // set once in sync: { ms, gap0, gapEnd }
+  let finale = null;       // set once the round is won: { id, ms, gap0, gapEnd }
+  let attemptStartServer = null;
+  // for the summary at the end: the whole round's beats, C / bond once a second, breaths followed
+  const timeline = new Summary.Timeline();
+  const sessionBeats = { A: [], B: [] };
+  let followed = { A: [0, 0], B: [0, 0] };
+  const bondHist = [];          // the bond over the last 3 s: is it dropping?
+  let why = null, whyUntil = 0; // the reason shown, kept for a few seconds
 
   // per-breath feedback: for each finished breath of the guide, did each
   // person's heart follow it? (see Bond.breathFollow)
@@ -105,7 +123,7 @@
     const p = P[m.player];
     if (!p || sim) return;
     if (m.type === 'status') {
-      p.finger = m.finger; p.quality = m.quality; if (m.bpm) p.bpm = m.bpm;
+      p.finger = m.finger; p.quality = m.quality; p.moved = !!m.moved; if (m.bpm) p.bpm = m.bpm;
       render();
     }
     if (m.type === 'beat') onBeat(m.player, m.t, m.bpm, m.quality);
@@ -117,6 +135,7 @@
     // the picture (and the sound) beat through the harmony clock, see "hearts" below
     clock.beat(who, performance.now() - (net.serverNow() - t));
     if (finale) return; // finished: keep the merged heart beating, nothing else
+    if (attemptStart !== null) { sessionBeats[who].push(t); if (sessionBeats[who].length > 3000) sessionBeats[who].shift(); }
     meter.beat(who, t);
     if (rec) rec.beat(who, t, bpm, quality);
     render();
@@ -179,10 +198,11 @@
   // if either heart goes quiet (finger lifted), the bond fades
   setInterval(() => {
     for (const k of ['A', 'B']) if (!live(k)) $('heart' + k).classList.add('idle');
-    if (!finale) meter.tick(live('A'), live('B'));
+    if (!finale) meter.tick(live('A'), live('B'), 250);
     const both = live('A') && live('B');
     bothLiveSince = both ? (bothLiveSince ?? performance.now()) : null;
-    if (both && attemptStart === null && !finale) attemptStart = performance.now();
+    if (both && attemptStart === null && !finale) { attemptStart = performance.now(); attemptStartServer = net.serverNow(); }
+    if (attemptStart !== null && !finale) timeline.add(net.serverNow(), meter.last.C, meter.bond);
     // start the guide by itself once both hearts have been steady for 3 s
     if (autoGuide && !guide.on && !guideTurnedOff && both && performance.now() - bothLiveSince > 3000) setGuide(true, guide.rate);
     judgeBreaths();
@@ -207,6 +227,7 @@
       const r = live(k) ? Bond.breathFollow(meter.beats[k], start, period, followOpts) : null;
       res[k] = r;
       if (r) {
+        followed[k] = [followed[k][0] + (r.good ? 1 : 0), followed[k][1] + 1];
         breaths[k].push(r.good);
         if (breaths[k].length > 6) breaths[k].shift();
         if (r.good) popUp(k);
@@ -256,9 +277,10 @@
       per.A = per.B = 'Get ready to breathe with the circle';
     } else if (meter.flooded) {
       stage = 3;
-      main = 'In sync. Your hearts are beating as one.';
-      sub = 'Keep breathing together to stay here.';
-      per.A = per.B = 'In sync ❤ Keep breathing together';
+      const left = Math.max(1, Math.ceil((meter.holdMs - meter.held) / 1000));
+      main = 'In sync. Hold it there…';
+      sub = `Keep breathing together for ${left} more second${left === 1 ? '' : 's'}.`;
+      per.A = per.B = `In sync ❤ Hold it for ${left} s`;
     } else if (L.breath === null && (L.spanMs || 0) < minSpan) {
       stage = 2;
       const left = Math.max(1, Math.ceil((minSpan - (L.spanMs || 0)) / 1000));
@@ -269,6 +291,23 @@
       stage = 2;
       const flat = ['A', 'B'].filter((k) => { const w = k === 'A' ? L.wobbleA : L.wobbleB; return w !== null && w < meter.opts.minWobble; });
       const good = ['A', 'B'].filter((k) => lastResult[k] === true);
+      // the bond is dropping (or the hold draining): say why, from what the phones report
+      bondHist.push(meter.bond); if (bondHist.length > 12) bondHist.shift();
+      const dropping = (bondHist.length >= 12 && bondHist[0] - meter.bond > 0.03) || (meter.held > 0 && !meter.flooded);
+      const pp = {};
+      for (const k of ['A', 'B']) pp[k] = { finger: P[k].finger, moved: P[k].moved, live: lv[k], quality: P[k].quality, followed: lastResult[k], wobble: k === 'A' ? L.wobbleA : L.wobbleB };
+      if (dropping) { const r = Bond.explainDrop(pp, L, meter.opts.minWobble); if (r) { why = r; whyUntil = performance.now() + 4000; } }
+      if (why && performance.now() > whyUntil && !dropping) why = null;
+      if (why) {
+        main = why.text; sub = Bond.DROP_TIPS[why.key];
+        const you = { A: { s: 'You', p: 'Your' }, B: { s: 'Your partner', p: "Your partner's" } };
+        for (const k of ['A', 'B']) {
+          const names = k === 'A' ? you : { A: you.B, B: you.A };
+          const r = Bond.explainDrop(pp, L, meter.opts.minWobble, names) || why;
+          per[k] = r.who === k || r.who === null ? `${r.text}. ${Bond.DROP_TIPS[r.key]}` : `${r.text}. Keep breathing with the circle.`;
+        }
+        return { stage, main, sub, per, pct, why: true };
+      }
       if (flat.length) {
         main = flat.length === 2 ? 'Breathe a little slower and deeper, both of you' : `Player ${flat[0]}: breathe a little slower and deeper`;
         sub = 'We can\'t feel the breath in your heartbeat yet.';
@@ -301,7 +340,8 @@
   let lastCoachSent = '', lastCoachAt = 0;
   function sendCoach() {
     const c = coach();
-    const msg = { type: 'coach', bond: c.pct, stage: c.stage, flooded: meter.flooded || !!finale,
+    const msg = { type: 'coach', bond: c.pct, stage: c.stage, flooded: meter.flooded || !!finale, level, hold: Math.round(meter.hold * 100) / 100,
+      finale: finale ? { id: finale.id, ms: Math.round(finale.ms) } : null,
       A: { text: c.per.A, breaths: breaths.A }, B: { text: c.per.B, breaths: breaths.B } };
     const s = JSON.stringify(msg);
     if (s === lastCoachSent && performance.now() - lastCoachAt < 2000) return;
@@ -387,7 +427,14 @@
       `together ${f(L.breath)} = heart-rate correlation C ${f(L.C)}   raw ${f(L.raw)}   shared ${((L.spanMs || 0) / 1000).toFixed(0)} s, wobble ${f(L.wobbleA)} / ${f(L.wobbleB)} bpm\n` +
       `clock rtt ${net.rtt ?? '-'} ms · guide ${guide.on ? guide.rate + '/min' : 'off'} · sound ${soundOn ? 'on' : 'off'}${sim ? ' · SIM' : ''}`;
 
-    if (meter.flooded && !finale) startFinale();
+    if (meter.won && !finale) startFinale();
+    // hold to win: the ring round the merged heart fills while they stay in sync
+    const holding = meter.flooded && !finale;
+    $('holdRing').classList.toggle('on', holding);
+    $('holdArc').style.strokeDashoffset = (301.6 * (1 - meter.hold)).toFixed(1);
+    $('levelToggle').textContent = `Level: ${Bond.LEVELS[level].label}`;
+    if (holding) { $('bond').textContent = `Hold ${Math.max(1, Math.ceil((meter.holdMs - meter.held) / 1000))} s`; }
+    $('coach').classList.toggle('why', !!c.why);
     if (finale) { $('bond').textContent = 'In sync'; $('fill').style.width = '100%'; }
     document.body.classList.toggle('synced', meter.flooded || !!finale);
     $('flood').classList.toggle('on', meter.flooded || !!finale);
@@ -403,7 +450,9 @@
   }
   function startFinale() {
     const L = meter.last;
-    finale = { ms: performance.now() - (attemptStart ?? performance.now()), gap0: meter.gap0, gapEnd: L.gap ?? null };
+    finale = { id: `${Date.now()}`, ms: performance.now() - (attemptStart ?? performance.now()), gap0: meter.gap0, gapEnd: L.gap ?? (L.fA && L.fB ? Math.abs(L.fA - L.fB) : null),
+      t0: attemptStartServer ?? net.serverNow() - 60000, t1: net.serverNow(), stretch: Summary.bestStretch(timeline.samples), followed: { A: followed.A.slice(), B: followed.B.slice() },
+      bpm: { A: L.fA || null, B: L.fB || null } };
     const el = $('finale');
     $('finaleTime').textContent = 'in ' + fmtTime(finale.ms);
     const g0 = finale.gap0, g1 = finale.gapEnd;
@@ -416,6 +465,13 @@
     startFinale.timer = setTimeout(() => {
       if (finale !== shown) return;
       finaleShown = true;
+      Summary.draw($('finaleCard'), {
+        title: 'A & B in sync', time: 'in ' + fmtTime(finale.ms), line: $('finaleJourney').textContent,
+        t0: finale.t0, t1: finale.t1, beats: sessionBeats, names: { A: 'Heart A', B: 'Heart B' }, colors: HeartPalette(document.body.dataset.colour),
+        followed: finale.followed, stretch: finale.stretch, bpm: finale.bpm,
+      });
+      $('finaleStats').textContent = [finale.stretch ? `Best stretch together: ${finale.stretch.seconds} s` : '',
+        `Breaths followed: A ${finale.followed.A[0]} of ${finale.followed.A[1]}, B ${finale.followed.B[0]} of ${finale.followed.B[1]}`].filter(Boolean).join(' · ');
       el.hidden = false;
       requestAnimationFrame(() => el.classList.add('on'));
     }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : 3600);
@@ -441,6 +497,14 @@
     if (!ac) return;
     const was = soundOn; soundOn = true; chime(); soundOn = was;
   }
+  $('finaleSave').addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const b = $('finaleSave'), old = b.textContent;
+    const r = await Summary.save($('finaleCard'), `heart-sync-${new Date().toISOString().slice(0, 10)}.png`);
+    b.textContent = r === 'downloaded' ? 'Saved ✓' : r === 'shared' ? 'Shared ✓' : old;
+    setTimeout(() => { b.textContent = old; }, 1800);
+  });
+  $('finaleCard').addEventListener('click', (e) => e.stopPropagation());
   document.getElementById('finale').addEventListener('click', () => { round++; net.send({ type: 'mark', label: `round ${round}` }); resetRound(); render(); });
 
   function esc(t) { return String(t).replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch])); }
@@ -455,7 +519,8 @@
     endRun('reset');
     resetSettle();
     meter.reset(); wasFlooded = false; reached.clear();
-    finale = null; attemptStart = null; hideFinale();
+    finale = null; attemptStart = null; attemptStartServer = null; hideFinale();
+    timeline.reset(); sessionBeats.A = []; sessionBeats.B = []; followed = { A: [0, 0], B: [0, 0] }; why = null; bondHist.length = 0;
     breaths.A = []; breaths.B = []; lastTogether = 0; lastResult = { A: null, B: null };
   }
 
@@ -486,7 +551,7 @@
   // Runs panel (button, or key E) to add how it felt and to export.
   const RUNS_KEY = 'heart-sync-runs', MAX_RUNS = 25;
   let rec = null, lastSampleAt = 0, goneSince = null, wasLive = { A: false, B: false };
-  function meterSettings() { return { ...meter.opts, settle: 0, rate: meter.rate, on: meter.on, off: meter.off, fade: meter.fade }; }
+  function meterSettings() { return { ...meter.opts, settle: 0, rate: meter.rate, on: meter.on, off: meter.off, fade: meter.fade, holdMs: meter.holdMs, level }; }
   function loadRuns() { try { return JSON.parse(localStorage.getItem(RUNS_KEY)) || []; } catch { return []; } }
   function saveRuns(runs) {
     runs = runs.slice(-MAX_RUNS);
@@ -821,6 +886,7 @@
     render();
   }
   $('guideToggle').addEventListener('click', toggleGuide);
+  $('levelToggle').addEventListener('click', () => { setLevel(LEVEL_NAMES[(LEVEL_NAMES.indexOf(level) + 1) % LEVEL_NAMES.length]); render(); });
   $('soundToggle').addEventListener('click', toggleSound);
   $('appearanceOpen').onclick = $('appearanceOpen2').onclick = () => $('appearance').showModal();
   function toggleFullscreen() {
@@ -916,6 +982,7 @@
     else if (k === '[') setGuide(true, guide.rate - 1);
     else if (k === ']') setGuide(true, guide.rate + 1);
     else if (k === 'm') toggleSound();
+    else if (k === 'l') setLevel(LEVEL_NAMES[(LEVEL_NAMES.indexOf(level) + 1) % LEVEL_NAMES.length]);
     else if (k === 'b') toggleMusic();
     else if (k === 'r') resetRound();
     else if (k === 'e') openRuns();

@@ -39,7 +39,10 @@ Leave it running and press Ctrl+C to stop. Recordings go to `recordings/`.
 2. Each person scans their QR code (A or B), presses **Start** and covers the **back camera and torch** with a fingertip, pressing lightly and holding still.
 3. No torch (likely on iPhone)? Tap **"No torch? Use front camera + screen light"** and cover the front camera instead. Weak signal on a phone with several rear lenses? Tap **"Switch camera"** until you're on the lens next to the torch.
 4. The step list on the left walks you through **Scan**, **Fingers on**, **Breathe together** and **In sync**. Each heart lights up once its pulse is found. Once both phones are connected, the page switches to a dark full-screen session view; **Exit ×** (top right) goes back to the normal page. Browsers only allow true fullscreen after a click, so press **Full screen** (or **F**) once to hide the browser bars too. Once both hearts are beating for 3 s, the breathing guide starts by itself. Breathe in as the circle grows and out as it shrinks.
-5. After the first ~10 s ("Tuning in…"), you get feedback on every breath. A **green dot** under your heart (and on your phone) means your heart rate followed that breath. The line under the circle says what to do next, or why the bond isn't moving. The meter has milestones (closer, halfway, almost, in sync), and the hearts drift towards each other as the bond grows. At **In sync** they merge into one heart inside the breathing circle.
+5. After the first ~10 s ("Tuning in…"), you get feedback on every breath. A **green dot** under your heart (and on your phone) means your heart rate followed that breath. The line under the circle says what to do next. When the bond drops, it names the cause: someone's finger came off or moved, a weak signal, a heart rate that doesn't show the breathing yet, or who drifted out of the breathing rhythm (from the phones' finger status, signal quality, heart-rate wobble and per-breath results). The meter has milestones (closer, halfway, almost, in sync), and the hearts drift towards each other as the bond grows. At **In sync** they merge into one heart inside the breathing circle.
+6. **Hold to win:** reaching *In sync* isn't the end. A ring round the merged heart fills while you stay in sync (15 s at Normal), and drains twice as fast if you drop out. When it's full, the ending shows how long it took and a **summary card**: both heart-rate waves over the whole session with the best stretch together shaded, and how many breaths each heart followed. **Save image** shares the card (phones) or downloads it (computers). **Level** (button, or **L**, or `?level=`) switches between **Gentle**, **Normal** and **Deep**: how high the bond must get, how fast it can rise, and how long to hold it.
+
+**What the score measures:** whether the two heart rates **rise and fall together** (correlation of the two heart-rate waves over 30 s), plus a small bonus (10%) when the heart rates are similar. A perfect match in the waves reaches sync at any gap in heart rate. See `public/bond.js` and `PLAN.md`.
 
 Under the hearts, **Your heart-rate waves** draws both heart rates over the last 30 s, each around its own pace and on its own scale, with the guide's in-breaths shaded. Two hearts at 60 and 80 bpm can still rise and fall together, and that is what the breath part of the bond scores. The score lets the two waves be offset by a little (each heart reacts to the breath with its own delay, often 1–2 s): up to `maxLag` (2 s), and never more than 15% of a breath, so opposite waves can't be lined up. `?maxLag=0` turns this off, and `npm run analyse -- file.jsonl --maxLag=0` compares a recording without it.
 
@@ -52,6 +55,20 @@ Two phones can do a whole session on their own, wherever the two people are. On 
 Both phones then show the normal pulse reader with the code on top. Once your pulse is found and your partner is in, the phone switches to the session view: both hearts (you on the left), the breathing circle, the sync ring, both heart rates, your breath dots, the coaching line, the heart-rate waves and a few numbers (rates apart, moving together, breathing pace, time). The camera shrinks to a small lens in the corner and keeps reading; if your finger slips, a bar at the bottom says what to fix. You hear (and in the iPhone app feel) your partner's heartbeat. At **In sync** the hearts glide together and merge in a burst of light, then the ending shows how long it took; **Breathe again** starts a new round on both phones.
 
 How it works: the phones join a private room on the same server (`server.js` / `worker/index.js`) and pass each other their beats. The phone that made the code runs the session the way the big screen does (same bond maths, guide, per-breath feedback, ending; `public/duo.js`) and sends the result to the other phone a few times a second. A code is free again once both phones have left.
+
+**If a phone drops out** (locked, lost signal, page reloaded), the session **pauses** on both phones ("Paused, waiting for your partner") and carries on where it left off, with the bond, the hold, the time and the breaths kept, once both are back with a pulse. The phone that made the code also keeps the session in the browser's session storage, so even reloading its page resumes it.
+
+**Difficulty:** settings (on the phone that made the code) → **Difficulty**: Gentle, Normal or Deep. The other phone shows which one.
+
+### Practice alone
+
+**Practice alone** on the title page starts the online session with a made-up practice partner on your own phone. Its heart rate rises and falls with its breathing, and it starts following the breathing circle after about 20 seconds, so the bond only grows once *you* follow it too. Use it to learn the finger placement and the breathing before roping someone in. With `&fake=66` added to the address it plays by itself, as a demo.
+
+### Before, during and after a session (phones)
+
+- **Intro:** three steps the first time (finger on, breathe with the circle, watch the hearts meet), skippable. Settings → **Show the intro again**.
+- **Eyes-closed cues:** the **Close your eyes?** button (under the breathing bar, or the eye icon in the online session) turns on a soft tone that rises as you breathe in and falls as you breathe out, and a light vibration each time it turns (in the iPhone app: a few growing taps for *in*, two fading taps for *out*; Android: a short buzz). Both can be switched separately in Settings → **Breathing cues**. Then you can close your eyes and relax instead of watching the circle.
+- **History:** each phone keeps its own sessions (on the phone only). The ending says e.g. *Your 3rd session · 20 s faster than last time*, and the title page shows how many sessions and the best time.
 
 **Testing without fingers:** add `&fake=70` to a phone address for a made-up 70 bpm pulse (fed through the real detector) whose breathing slowly starts following the guide, e.g. `phone?room=TEST&p=A&fake=64` and `phone?room=TEST&p=B&join=1&fake=78` in two browser windows.
 
@@ -73,6 +90,7 @@ The phone page first shows how to hold the finger. Then it shows the live camera
 |---|---|
 | **G** | breathing guide on/off (it also starts by itself; also shown on both phones) |
 | **[** / **]** | guide slower / faster (breaths per minute) |
+| **L** | difficulty level: Gentle → Normal → Deep (also the **Level** button, or `?level=`) |
 | **B** | music on/off: a generated soundscape that breathes with the guide (also the **Music** button) |
 | **M** | heartbeat sound on/off (A on the left speaker, B on the right) |
 | **R** | reset the bond to 0 |
@@ -94,7 +112,7 @@ The sound runs about 0.8 s ahead of the circle, so it swells together with it. T
 
 ## The rhythm panel (bottom of the big screen)
 
-It pictures the **tempo** half of the bond, once both hearts are beating:
+It pictures how the two hearts beat (tempo and phase), once both hearts are beating. This is only a picture: the score comes from the heart-rate waves.
 - **Beats, last 6 seconds:** A's and B's beats on one timeline. Even spacing on both rows means a steady rate, and a green line joins two beats that land within 80 ms of each other.
 - **Same speed?** Both heart rates on one ruler. The percentage is the rate match R; the gap turns greener as they get closer.
 - **In step?** Two runners on one track: each heart's dot runs one lap per heartbeat and passes the top line when that heart beats. Running side by side with a gap that stays the same means the hearts are locked in step; one dot catching up with and lapping the other means they're drifting. The label says Drifting / Settling in / In step, with the phase lock (PLV) as a percentage; the gap turns green once it's steady.
@@ -102,7 +120,7 @@ It pictures the **tempo** half of the bond, once both hearts are beating:
 ## Tuning without editing code
 
 Every bond setting can be changed in the display URL, for example
-`display?sigma=6&cFull=0.8&on=0.85`. See the top of `public/display.js` and `public/bond.js` for the full list. `?mode=trend` switches to a stricter scoring that needs both the average heart rates to come close *and* the waves to move together (tuning: `sigmaConv`, `wConv`, `wMove`, `moveFull`). `?guide=6` starts with the guide on at 6 breaths/min, `?autoguide=0` stops it from starting by itself, and `?breath=0` turns off the breathing part of the bond. `?minCorr=0.4&minSwing=1.5` makes the green breath dots easier to get.
+`display?level=gentle&cFull=0.8&on=0.85&hold=10`. `wRate` (0.1) is the share of the score for similar heart rates and `sigmaRate` (10 bpm) how forgiving it is. `?pl=1` turns the rhythm panel's phase easing back on. See the top of `public/display.js` and `public/bond.js` for the full list. `?mode=trend` switches to a stricter scoring that needs both the average heart rates to come close *and* the waves to move together (tuning: `sigmaConv`, `wConv`, `wMove`, `moveFull`). `?guide=6` starts with the guide on at 6 breaths/min, `?autoguide=0` stops it from starting by itself, and `?breath=0` turns off the breathing part of the bond. `?minCorr=0.4&minSwing=1.5` makes the green breath dots easier to get.
 
 ## Runs: find out why people don't reach sync
 
@@ -128,7 +146,7 @@ The server records every session: locally to `recordings/<time>.jsonl`, and on C
 
 ```bash
 npm run analyse -- recordings/<file>.jsonl                 # bond timeline per round, as the display saw it
-npm run analyse -- recordings/<file>.jsonl --sigma=6 --cFull=0.8   # same session, different settings
+npm run analyse -- recordings/<file>.jsonl --level=deep --cFull=0.8   # same session, different settings (says when it would have been won)
 npm run analyse -- recordings/<file>.jsonl --redetect      # re-run the beat detector on the raw camera data
 npm run replay -- recordings/<file>.jsonl --round=2 --loop # play a session back into the big screen
 ```
@@ -137,7 +155,8 @@ npm run replay -- recordings/<file>.jsonl --round=2 --loop # play a session back
 
 - `…/display?sim=1` fakes two hearts 14 bpm apart, each breathing on its own. Press **G** and they gradually follow the guide, and the bond climbs.
 - `npm run sim -- A 64` and `npm run sim -- B 78`, in two terminals, run fake phones against a real display. They follow the guide too.
-- `npm test` runs the maths tests on synthetic pulse signals and beat trains.
+- `npm test` runs the maths tests on synthetic pulse signals and beat trains, plus the session logic (hold, pause, why, summary, history).
+- `npm run tune` simulates pairs breathing together or apart and prints how long each difficulty level takes to win. Synthetic only: check against real recordings with `npm run analyse -- file.jsonl --level=…`.
 
 ## Lab: one-phone diagnosis (`/lab`)
 

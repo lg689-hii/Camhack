@@ -11,6 +11,16 @@
 //   * both phones draw the same session: two hearts (you on the left), the
 //     breathing circle, the bond, both heart rates and the heart-rate waves.
 //
+// Practice alone (?solo=1): the same session, with a made-up partner on this
+// phone whose heart follows the breathing guide. You learn the finger and the
+// breathing before roping someone in (and it is a demo with ?fake= as well).
+//
+// If a phone drops out (locked, lost signal, reloaded), the session PAUSES on
+// both phones ("Paused, waiting for your partner") and carries on where it
+// left off once both are back with a pulse: the bond, the hold, the time and
+// the breaths are kept. A's phone also keeps the session in sessionStorage, so
+// even a reload of A's page resumes it.
+//
 // The hearts beat through HeartClock (hearts-fx.js): at first each one shows
 // its own pulse, and as the bond grows they are drawn into one shared rhythm,
 // so two hearts at 64 and 78 bpm still look (and sound) in sync at the end.
@@ -21,24 +31,35 @@
   const me = HS.player, them = me === 'A' ? 'B' : 'A';
   const host = me === 'A';
   const params = new URLSearchParams(location.search);
+  const solo = params.get('solo') === '1';
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const store = {
+    get(k) { try { return JSON.parse(localStorage.getItem('hs.' + k)); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem('hs.' + k, JSON.stringify(v)); } catch (e) {} },
+  };
+  if (solo) document.body.classList.add('solo');
+  const KEEP_MS = 20 * 60000; // beats kept for the summary at the end
 
   // ---------------------------------------------------------------- state
-  const beats = { A: [], B: [] };  // beat times (server clock), last 90 s
+  const beats = { A: [], B: [] };  // beat times (server clock), the last 20 min
   const P = {
-    A: { present: false, finger: false, live: false, bpm: null, lastBeat: -1e9 },
-    B: { present: false, finger: false, live: false, bpm: null, lastBeat: -1e9 },
+    A: { present: false, finger: false, live: false, moved: false, quality: null, bpm: null, lastBeat: -1e9, lastMsg: -1e9 },
+    B: { present: false, finger: false, live: false, moved: false, quality: null, bpm: null, lastBeat: -1e9, lastMsg: -1e9 },
   };
   P[me].present = true;
+  if (solo) { P[them].present = true; P[them].finger = true; P[them].quality = 0.9; }
+  const LEVEL_NAMES = Object.keys(Bond.LEVELS);
   // the session, as A's phone works it out (B receives it)
   let S = { bond: 0, flooded: false, stage: 0, guide: { on: false, rate: 6, t0: 0 }, text: { A: {}, B: {} },
-    breaths: { A: [], B: [] }, finale: null, ms: null, startedAt: null, C: null, gap: null, wob: null };
+    breaths: { A: [], B: [] }, followed: { A: [0, 0], B: [0, 0] }, finale: null, ms: null, startedAt: null,
+    paused: false, pausedAt: null, pausedMs: 0, elapsed: 0, hold: 0, level: 'normal', C: null, gap: null, wob: null };
   let lastSyncAt = 0;
   let myAdvice = { msg: '', tip: '', live: false, finger: false, bpm: null };
   let failed = null;
 
   const live = (k) => performance.now() - P[k].lastBeat < 3000;
   const toLocal = (t) => performance.now() - (net.serverNow() - t);
+  const timeline = new Summary.Timeline(); // C and bond once a second, for the summary
 
   // ---------------------------------------------------------------- pictures
   const clock = new HeartClock();
@@ -59,28 +80,35 @@
   function bump(el) { el.classList.remove('beat'); void el.offsetWidth; el.classList.add('beat'); }
 
   // ---------------------------------------------------------------- input
-  function onBeat(k, t, bpm, filled) {
+  function onBeat(k, t, bpm) {
     const b = beats[k];
     if (b.length && t <= b[b.length - 1]) return;
     b.push(t);
-    while (b.length && b[0] < t - 90000) b.shift();
+    while (b.length && b[0] < t - KEEP_MS) b.shift();
     P[k].lastBeat = performance.now();
     if (bpm) P[k].bpm = bpm;
     clock.beat(k, toLocal(t));
-    if (host && !S.finale) meter.beat(k, t);
+    if (host && !S.finale && !S.paused) meter.beat(k, t);
   }
-  window.addEventListener('hs:beat', (e) => onBeat(me, e.detail.t, e.detail.bpm, e.detail.filled));
-  window.addEventListener('hs:status', (e) => { P[me].finger = e.detail.finger; });
+  window.addEventListener('hs:beat', (e) => onBeat(me, e.detail.t, e.detail.bpm));
+  window.addEventListener('hs:status', (e) => { Object.assign(P[me], { finger: e.detail.finger, moved: !!e.detail.moved, quality: e.detail.quality }); });
   window.addEventListener('hs:advice', (e) => { myAdvice = e.detail; });
   window.addEventListener('hs:net', () => render());
   window.addEventListener('hs:msg', (e) => {
     const m = e.detail;
+    if (m.player === them) P[them].lastMsg = performance.now();
     if (m.type === 'presence') {
-      P.A.present = !!m.A; P.B.present = !!m.B;
-      if (!P[them].present) P[them].lastBeat = -1e9;
+      if (!solo) {
+        P.A.present = !!m.A; P.B.present = !!m.B;
+        if (!P[them].present) P[them].lastBeat = -1e9;
+        else P[them].lastMsg = Math.max(P[them].lastMsg, performance.now());
+      }
+      P[me].present = true;
       if (host) sendSync(true);
-    } else if (m.type === 'beat' && m.player === them) onBeat(them, m.t, m.bpm, m.filled);
-    else if (m.type === 'status' && m.player === them) { P[them].finger = !!m.finger; if (m.bpm) P[them].bpm = m.bpm; }
+    } else if (solo) {
+      // practice alone: nothing comes from a partner
+    } else if (m.type === 'beat' && m.player === them) onBeat(them, m.t, m.bpm);
+    else if (m.type === 'status' && m.player === them) Object.assign(P[them], { finger: !!m.finger, moved: !!m.moved, quality: m.quality, bpm: m.bpm || P[them].bpm });
     else if (m.type === 'sync' && !host) {
       const wasFinale = !!S.finale;
       S = m; lastSyncAt = performance.now(); HS.guide = S.guide;
@@ -91,7 +119,7 @@
     else if (m.type === 'full') fail(`The code ${HS.room} already has two people in it.`);
     else if (m.type === 'taken' && host) { // someone else picked the same code: pick another
       const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-      HS.setRoom(Array.from({ length: 4 }, () => A[Math.floor(Math.random() * A.length)]).join(''));
+      HS.setRoom(Array.from({ length: solo ? 8 : 4 }, () => A[Math.floor(Math.random() * A.length)]).join(''));
       HS.rehello();
     }
     render();
@@ -103,12 +131,47 @@
   }
   $('rcRetry').onclick = () => { location.href = 'phone?err=' + encodeURIComponent(failed || ''); };
 
+  // ---------------------------------------------------------------- practice partner (?solo=1)
+  // A made-up heart: its rate rises on every in-breath and falls on every
+  // out-breath. It breathes at its own pace at first and is slowly drawn onto
+  // the guide (about 20 s), lagging the breath by ~1 s like a real heart.
+  if (solo) {
+    const base = 66 + Math.random() * 12, amp = 4.5, own = 4.2 + Math.random() * 1.5, lag = 1.1;
+    let psi = Math.random(), next = null, follow = 0, lastT = null;
+    setInterval(() => {
+      const now = net.serverNow();
+      if (next === null) { next = now + 300; lastT = now; }
+      while (next <= now) {
+        const g = S.guide && S.guide.on ? S.guide : null;
+        const dt = next - lastT; lastT = next;
+        follow = g ? Math.min(1, follow + dt / 20000) : Math.max(0, follow - dt / 20000);
+        const period = g ? 60000 / g.rate : own * 1000;
+        let step = dt / (own * 1000) + (dt / period - dt / (own * 1000)) * follow;
+        if (g) { // nudge the phase onto the guide's (minus the heart's lag)
+          let d = (next - g.t0 - lag * 1000) / period - psi; d -= Math.round(d);
+          step += 0.25 * follow * d * dt / 1000;
+        }
+        psi += step;
+        const hr = base - amp * Math.cos(2 * Math.PI * psi) + (Math.random() - 0.5) * 0.8;
+        onBeat(them, next + (Math.random() - 0.5) * 24, hr);
+        next += 60000 / hr;
+      }
+    }, 40);
+  }
+
   // ---------------------------------------------------------------- the session (A's phone)
-  const meter = host ? new Bond.BondMeter({}) : null;
-  let bothLiveSince = null, attemptStart = null, evalCycle = null, lastTogether = 0;
+  const levelParam = params.get('level');
+  let level = LEVEL_NAMES.includes(levelParam) ? levelParam : LEVEL_NAMES.includes(store.get('level')) ? store.get('level') : 'normal';
+  const meter = host ? new Bond.BondMeter(Bond.levelOpts(level)) : null;
+  if (meter) { meter.setLevel(level); S.level = level; }
+  let bothLiveSince = null, evalCycle = null, lastTogether = 0;
   let lastResult = { A: null, B: null };
   const reached = new Set();
   let msSeq = 0, shownMs = 0;
+  const bondHist = [];            // the bond over the last 3 s: is it dropping?
+  let why = null, whyUntil = 0;   // the reason shown, kept for a few seconds so it doesn't flicker
+  let finaleSeq = 0;
+  const settleOn = params.get('pl') === '1'; // off by default (see display.js)
   const settle = { w: 0, since: null, target: 0, locked: false };
   function resetSettle() { settle.w = 0; settle.since = null; settle.locked = false; settle.target = 15 + Math.random() * 30; }
   resetSettle();
@@ -118,14 +181,23 @@
     HS.guide = S.guide;
     evalCycle = null;
   }
+  function setLevel(name) {
+    if (!host || !LEVEL_NAMES.includes(name)) return;
+    level = name; store.set('level', name);
+    meter.setLevel(name); S.level = name;
+    sendSync(true); render();
+  }
 
   function resetRound() {
     meter.reset(); reached.clear(); resetSettle();
-    S.finale = null; S.flooded = false; S.ms = null; attemptStart = null; lastTogether = 0;
-    S.breaths = { A: [], B: [] }; lastResult = { A: null, B: null };
-    S.startedAt = null;
+    S.finale = null; S.flooded = false; S.ms = null; lastTogether = 0;
+    S.breaths = { A: [], B: [] }; S.followed = { A: [0, 0], B: [0, 0] }; lastResult = { A: null, B: null };
+    S.startedAt = null; S.paused = false; S.pausedAt = null; S.pausedMs = 0; S.elapsed = 0; S.hold = 0;
+    why = null; bondHist.length = 0;
+    timeline.reset(); historySaved = false;
+    for (const k of ['A', 'B']) beats[k] = beats[k].slice(-12);
     hideFinale();
-    for (const k of ['A', 'B']) for (const t of beats[k].slice(-12)) meter.beat(k, t); // keep the pulses warm
+    for (const k of ['A', 'B']) for (const t of beats[k]) meter.beat(k, t); // keep the pulses warm
     sendSync(true);
   }
 
@@ -142,14 +214,16 @@
     for (const k of ['A', 'B']) {
       const r = live(k) ? Bond.breathFollow(meter.beats[k], start, period) : null;
       res[k] = r;
-      if (r) { S.breaths[k] = S.breaths[k].concat(r.good).slice(-6); }
+      if (r) {
+        S.breaths[k] = S.breaths[k].concat(r.good).slice(-6);
+        S.followed[k] = [S.followed[k][0] + (r.good ? 1 : 0), S.followed[k][1] + 1];
+      }
       lastResult[k] = r ? r.good : null;
     }
     if (res.A && res.B && res.A.good && res.B.good) lastTogether++; else lastTogether = 0;
     evalCycle++;
   }
 
-  const settleOn = params.get('pl') === '1'; // off by default (see display.js)
   function updateSettle(both) {
     if (!settleOn) { meter.opts.settle = 0; return; }
     if (!both) { if (settle.since !== null || settle.w) resetSettle(); meter.opts.settle = 0; return; }
@@ -160,6 +234,57 @@
     meter.opts.settle = settle.w;
   }
 
+  // ---- pause: a phone dropped out (it left, or nothing from it for 2 s: it
+  // sends its status every 0.5 s, so this is before a quiet heart starts to
+  // fade the bond). Only once the attempt has started; it resumes once both
+  // phones are back with a pulse.
+  const partnerHere = () => solo || (P[them].present && performance.now() - P[them].lastMsg < 2000);
+  function pauseNow() {
+    if (S.paused) return;
+    S.paused = true; S.pausedAt = net.serverNow();
+    sendSync(true);
+  }
+  function resumeNow() {
+    S.pausedMs += net.serverNow() - S.pausedAt;
+    S.paused = false; S.pausedAt = null;
+    meter.resume(); evalCycle = null; bondHist.length = 0; bothLiveSince = performance.now();
+    sendSync(true);
+  }
+  const elapsedNow = () => (S.startedAt ? net.serverNow() - S.startedAt - S.pausedMs - (S.paused ? net.serverNow() - S.pausedAt : 0) : 0);
+  document.addEventListener('visibilitychange', () => { if (host && document.hidden && S.startedAt && !S.finale) { pauseNow(); saveSnapshot(); } });
+
+  // A's phone keeps the session, so a reload of this page carries on where it was
+  const SNAP = 'hs.duo.' + HS.room;
+  function saveSnapshot() {
+    if (!host || solo) return;
+    try {
+      if (!S.startedAt) { sessionStorage.removeItem(SNAP); return; }
+      sessionStorage.setItem(SNAP, JSON.stringify({ at: net.serverNow(), S, bond: meter.bond, held: meter.held, flooded: meter.flooded,
+        beats, timeline: timeline.samples, msSeq, reached: [...reached], finaleSeq }));
+    } catch (e) {}
+  }
+  function loadSnapshot() {
+    if (!host || solo) return;
+    try {
+      const z = JSON.parse(sessionStorage.getItem(SNAP));
+      if (!z || Date.now() - z.at > 15 * 60000 || !z.S || !z.S.startedAt) return;
+      S = { ...S, ...z.S };
+      meter.setLevel(S.level || level); level = S.level || level;
+      meter.bond = z.bond || 0; meter.held = z.held || 0; meter.flooded = !!z.flooded;
+      for (const k of ['A', 'B']) beats[k] = (z.beats && z.beats[k]) || [];
+      timeline.samples = z.timeline || [];
+      msSeq = z.msSeq || 0; shownMs = msSeq; finaleSeq = z.finaleSeq || 0;
+      for (const v of z.reached || []) reached.add(v);
+      // the time away counts as a pause; it resumes once both pulses are back
+      if (!S.paused) { S.paused = true; S.pausedAt = z.at; }
+      if (S.finale) historySaved = true;
+      HS.guide = S.guide;
+    } catch (e) {}
+  }
+  if (host) setInterval(saveSnapshot, 2000);
+
+  const youThem = (k) => ({ [k]: { s: 'You', p: 'Your' }, [k === 'A' ? 'B' : 'A']: { s: 'Your partner', p: "Your partner's" } });
+
   // what to tell each person right now ({main, sub} for A and for B)
   function coach() {
     const lv = { A: live('A'), B: live('B') };
@@ -169,6 +294,13 @@
     let stage;
     if (S.finale) {
       stage = 3; both('In sync. Your hearts beat as one ❤', 'Keep breathing together.');
+    } else if (S.paused) {
+      stage = 2;
+      for (const k of ['A', 'B']) out[k] = { main: 'Paused, waiting for your partner', sub: "You'll carry on where you left off once you both have a pulse." };
+      if (partnerHere() && net.connected) {
+        for (const k of ['A', 'B']) if (!lv[k]) out[k] = { main: 'Paused: put your fingertip back on the camera', sub: "You'll carry on where you left off." };
+        for (const k of ['A', 'B']) if (lv[k] && !lv[k === 'A' ? 'B' : 'A']) out[k] = { main: 'Paused, waiting for your partner\'s pulse', sub: "You'll carry on where you left off." };
+      }
     } else if (!P.A.present || !P.B.present) {
       stage = 0;
       out.A = { main: 'Waiting for your partner to join', sub: `They tap Connect online and enter ${HS.room}.` };
@@ -176,22 +308,39 @@
     } else if (!lv.A || !lv.B) {
       stage = 1;
       for (const k of ['A', 'B']) out[k] = lv[k]
-        ? { main: 'Got your pulse ✓', sub: "Waiting for your partner's pulse…" }
+        ? { main: 'Got your pulse ✓', sub: solo ? 'Your practice partner is ready.' : "Waiting for your partner's pulse…" }
         : { main: 'Rest a fingertip on the back camera', sub: 'Hold still: your heart will start to beat with your pulse.' };
     } else if (!S.guide.on) {
       stage = 2; both('Get ready to breathe together…', 'The breathing circle starts in a moment.');
     } else if (meter.flooded) {
-      stage = 3; both('In sync. Your hearts are beating as one.', 'Keep breathing together to stay here.');
+      stage = 3;
+      const left = Math.max(1, Math.ceil((meter.holdMs - meter.held) / 1000));
+      both('In sync. Hold it there…', `Keep breathing together for ${left} more second${left === 1 ? '' : 's'}.`);
     } else if (L.breath === null && (L.spanMs || 0) < meter.opts.minOverlapMs) {
       stage = 2;
       const left = Math.max(1, Math.ceil((meter.opts.minOverlapMs - (L.spanMs || 0)) / 1000));
-      both('Breathe in as the circle grows, out as it shrinks', `Tuning in to your breathing… ${left} s`);
+      both(meter.frozen ? 'Back together: picking up where you left off' : 'Breathe in as the circle grows, out as it shrinks',
+        meter.frozen ? `Tuning in again… ${left} s` : `Tuning in to your breathing… ${left} s`);
     } else {
       stage = 2;
+      // is the bond dropping (or the hold draining)? Then say why.
+      bondHist.push(meter.bond); if (bondHist.length > 12) bondHist.shift();
+      const dropping = (bondHist.length >= 12 && bondHist[0] - meter.bond > 0.03) || (meter.held > 0 && !meter.flooded);
+      const pp = {};
+      for (const k of ['A', 'B']) pp[k] = { finger: P[k].finger, moved: P[k].moved, live: lv[k], quality: P[k].quality, followed: lastResult[k], wobble: k === 'A' ? L.wobbleA : L.wobbleB };
+      if (dropping) {
+        const r = Bond.explainDrop(pp, L, meter.opts.minWobble);
+        if (r) { why = r; whyUntil = performance.now() + 4000; }
+      }
+      if (why && performance.now() > whyUntil && !dropping) why = null;
       const flat = (k) => { const w = k === 'A' ? L.wobbleA : L.wobbleB; return w !== null && w !== undefined && w < meter.opts.minWobble; };
       for (const k of ['A', 'B']) {
         const o = k === 'A' ? 'B' : 'A';
-        if (flat(k)) out[k] = { main: 'Breathe a little slower and deeper', sub: "We can't feel your breath in your heartbeat yet." };
+        if (why) {
+          const r = Bond.explainDrop(pp, L, meter.opts.minWobble, youThem(k)) || why;
+          const mine = r.who === k || r.who === null;
+          out[k] = { main: r.text, sub: mine ? Bond.DROP_TIPS[r.key] : 'Keep breathing with the circle: they\'ll catch up.', why: true };
+        } else if (flat(k)) out[k] = { main: 'Breathe a little slower and deeper', sub: "We can't feel your breath in your heartbeat yet." };
         else if (flat(o)) out[k] = { main: 'Lovely. Your partner needs slower, deeper breaths', sub: 'Keep the circle\'s pace, you\'re helping them.' };
         else if (lastTogether >= 2) out[k] = { main: 'Together! Keep going, the bond is growing', sub: '' };
         else if (lastResult[k] && lastResult[o]) out[k] = { main: 'Both hearts followed that breath ✓', sub: '' };
@@ -208,35 +357,80 @@
     if (!host) return;
     const L = meter.last;
     const msg = { type: 'sync', bond: Math.round(Math.max(0, Math.min(1, meter.bond)) * 1000) / 1000, flooded: meter.flooded || !!S.finale,
-      stage: S.stage, guide: S.guide, text: S.text, breaths: S.breaths, finale: S.finale, ms: S.ms, startedAt: S.startedAt,
+      stage: S.stage, guide: S.guide, text: S.text, breaths: S.breaths, followed: S.followed, finale: S.finale, ms: S.ms, startedAt: S.startedAt,
+      paused: S.paused, pausedAt: S.pausedAt, pausedMs: S.pausedMs, elapsed: Math.round(elapsedNow()), hold: Math.round(meter.hold * 100) / 100,
+      holdMs: meter.holdMs, level: S.level,
       C: L.C ?? null, gap: L.fA && L.fB ? Math.abs(L.fA - L.fB) : null, wob: L.wobbleA != null ? [L.wobbleA, L.wobbleB] : null };
     Object.assign(S, msg);
+    if (solo) return;
     const s = JSON.stringify(msg);
     if (!force && s === lastSent && performance.now() - lastSentAt < 1000) return;
     lastSent = s; lastSentAt = performance.now();
     net.send(msg);
   }
 
-  if (host) setInterval(() => {
-    const lA = live('A'), lB = live('B'), both = lA && lB;
-    if (!S.finale) meter.tick(lA, lB);
-    bothLiveSince = both ? (bothLiveSince ?? performance.now()) : null;
-    if (both && attemptStart === null && !S.finale) { attemptStart = performance.now(); S.startedAt = net.serverNow(); }
-    if (!S.guide.on && both && performance.now() - bothLiveSince > 3000) setGuide(true);
-    judgeBreaths();
-    updateSettle(both);
-    for (const [v, text] of [[0.25, 'Getting closer…'], [0.5, 'Halfway there!'], [0.75, 'Almost there!']]) {
-      if (meter.bond >= v && !reached.has(v)) { reached.add(v); S.ms = { seq: ++msSeq, text }; shownMs = msSeq; milestone(text); }
-    }
-    if (meter.flooded && !S.finale) {
-      const L = meter.last;
-      S.finale = { ms: performance.now() - (attemptStart ?? performance.now()), gap0: meter.gap0 ?? null, gapEnd: L.gap ?? (L.fA && L.fB ? Math.abs(L.fA - L.fB) : null) };
-    }
-    const c = coach();
-    S.stage = c.stage; S.text = c.out;
-    sendSync(false);
-  }, 250);
+  if (host) {
+    loadSnapshot();
+    setInterval(() => {
+      const lA = live('A'), lB = live('B'), both = lA && lB;
+      // a phone dropped out mid-attempt: pause; carry on once both are back with a pulse
+      const connOk = partnerHere() && net.connected;
+      if (S.startedAt && !S.finale && !S.paused && !connOk) pauseNow();
+      if (S.paused && connOk && both) resumeNow();
+      if (!S.paused) {
+        if (!S.finale) meter.tick(lA, lB, 250);
+        bothLiveSince = both ? (bothLiveSince ?? performance.now()) : null;
+        if (both && S.startedAt === null && !S.finale) S.startedAt = net.serverNow();
+        if (!S.guide.on && both && performance.now() - bothLiveSince > 3000) setGuide(true);
+        judgeBreaths();
+        updateSettle(both);
+        for (const [v, text] of [[0.25, 'Getting closer…'], [0.5, 'Halfway there!'], [0.75, 'Almost there!']]) {
+          if (meter.bond >= v && !reached.has(v)) { reached.add(v); S.ms = { seq: ++msSeq, text }; shownMs = msSeq; milestone(text); }
+        }
+        if (S.startedAt && !S.finale) timeline.add(net.serverNow(), meter.last.C, meter.bond);
+        if (meter.won && !S.finale) {
+          const L = meter.last;
+          S.finale = { id: `${HS.room}-${++finaleSeq}-${S.startedAt}`, ms: elapsedNow(), t0: S.startedAt, t1: net.serverNow(),
+            gap0: meter.gap0 ?? null, gapEnd: L.gap ?? (L.fA && L.fB ? Math.abs(L.fA - L.fB) : null),
+            stretch: Summary.bestStretch(timeline.samples), followed: S.followed, level: S.level,
+            bpm: { A: L.fA || null, B: L.fB || null } };
+        }
+      }
+      const c = coach();
+      S.stage = c.stage; S.text = c.out;
+      sendSync(false);
+    }, 250);
+  }
+  // B keeps its own copy of the C / bond timeline (for its summary card)
+  if (!host) setInterval(() => { if (S.startedAt && !S.finale && !S.paused && performance.now() - lastSyncAt < 3000) timeline.add(net.serverNow(), S.C, S.bond); }, 1000);
+
   $('duoAgain').onclick = () => { if (host) resetRound(); else net.send({ type: 'ctl', cmd: 'again' }); $('duoAgain').disabled = true; setTimeout(() => { $('duoAgain').disabled = false; }, 1500); };
+
+  // ---- difficulty (A's phone decides; B sees which one)
+  function renderLevels() {
+    const cur = host ? level : S.level || 'normal';
+    for (const b of document.querySelectorAll('[data-level]')) {
+      b.setAttribute('aria-pressed', String(b.dataset.level === cur));
+      b.disabled = !host;
+    }
+    $('levelNote').textContent = host
+      ? 'Gentle: easier to reach and hold. Deep: you need to stay in sync for longer.'
+      : 'Set on your partner\'s phone (the one that made the code).';
+    $('duoLevel').textContent = Bond.LEVELS[cur] ? Bond.LEVELS[cur].label : '';
+  }
+  for (const b of document.querySelectorAll('[data-level]')) b.onclick = () => { setLevel(b.dataset.level); renderLevels(); };
+  $('levelSection').hidden = false;
+
+  // ---- history: this phone keeps its own sessions ("your 3rd session, 20 s faster")
+  let historySaved = false, historyText = '';
+  function saveHistory(won) {
+    if (historySaved) return;
+    historySaved = true;
+    Summary.History.add({ ms: won ? S.finale.ms : null, won, mode: solo ? 'solo' : 'online', level: S.level || 'normal' });
+    historyText = Summary.History.line();
+  }
+  // leaving mid-attempt (after 30 s) still counts as a session
+  window.addEventListener('pagehide', () => { if (!historySaved && !S.finale && (S.elapsed || elapsedNow()) > 30000) saveHistory(false); });
 
   // ---------------------------------------------------------------- screens
   let duoOn = false;
@@ -279,10 +473,13 @@
     const old = btn.textContent; btn.textContent = done; setTimeout(() => { btn.textContent = old; }, 1600);
   }
 
+  // B's view: is A's phone (which runs the session) still talking to us?
+  const hostGone = () => !host && (!P.A.present || performance.now() - lastSyncAt > 4000);
   function partnerState() {
     const p = P[them];
-    if (!p.present) return 'not here yet';
-    if (!host && performance.now() - lastSyncAt > 5000) return 'connecting…';
+    if (solo) return live(them) ? 'practice partner' : 'getting ready…';
+    if (!p.present) return 'away';
+    if (performance.now() - p.lastMsg > 4000) return 'connecting…';
     if (!p.finger) return 'finger off';
     if (!live(them)) return 'finding pulse…';
     return 'pulse ✓';
@@ -290,6 +487,7 @@
 
   function render() {
     renderRoomCard();
+    renderLevels();
     // the session takes over the screen once your pulse is found and your partner is here
     const ready = P[them].present && (live(me) || myAdvice.live);
     if (ready && !duoOn && !failed) {
@@ -301,16 +499,22 @@
     }
     if (!duoOn) return;
     const synced = S.flooded || !!S.finale;
+    HS.synced = synced;
     document.body.classList.toggle('duo-synced', synced);
-    $('duoRoom').textContent = `Online · ${HS.room}`;
+    $('duoRoom').textContent = solo ? 'Practice' : `Online · ${HS.room}`;
     const pct = Math.round(Math.max(0, Math.min(1, S.bond || 0)) * 100);
-    $('duoPct').textContent = synced ? '❤' : pct + '%';
-    $('duoArc').style.strokeDashoffset = (276.46 * (1 - (synced ? 1 : pct / 100))).toFixed(1);
+    // in sync: the ring shows how long you've held it (hold to win)
+    const holding = S.flooded && !S.finale;
+    $('duoPct').textContent = S.finale ? '❤' : holding ? `${Math.max(1, Math.ceil(((S.holdMs || 15000) * (1 - (S.hold || 0))) / 1000))} s` : pct + '%';
+    $('duoPctLabel').textContent = holding ? 'hold it' : 'sync';
+    $('duoArc').style.strokeDashoffset = (276.46 * (1 - (S.finale ? 1 : holding ? S.hold || 0 : pct / 100))).toFixed(1);
+    $('duoArc').classList.toggle('hold', holding);
     const myBpm = myAdvice.bpm || P[me].bpm;
     $('duoBpmMe').textContent = live(me) && myBpm ? Math.round(myBpm) : '--';
     $('duoBpmThem').textContent = live(them) && P[them].bpm ? Math.round(P[them].bpm) : '--';
     $('duoStateMe').textContent = !myAdvice.finger ? 'finger off' : live(me) ? 'pulse ✓' : 'finding pulse…';
     $('duoStateThem').textContent = partnerState();
+    $('duoNameThem').textContent = solo ? 'Practice' : 'Partner';
     for (const [k, el] of [[me, 'duoDotsMe'], [them, 'duoDotsThem']]) {
       const b = (S.breaths && S.breaths[k]) || [];
       $(el).innerHTML = b.map((g) => `<i class="${g ? 'good' : 'miss'}"></i>`).join('');
@@ -318,17 +522,26 @@
     $('duoMe').classList.toggle('waiting', !live(me));
     $('duoThem').classList.toggle('waiting', !live(them));
     let t = (S.text && S.text[me]) || {};
-    if (!host && P[them].present && performance.now() - lastSyncAt > 5000) t = { main: "Connecting to your partner's phone…", sub: 'It runs the session. Keep your finger on.' };
-    if (!P[them].present) t = { main: 'Your partner left', sub: `They can come back with the code ${HS.room}.` };
+    // paused: the session waits for both phones (and carries on where it was)
+    const started = !!S.startedAt && !S.finale;
+    let paused = !!S.paused && started;
+    if (started && hostGone()) { paused = true; t = { main: 'Paused, waiting for your partner', sub: "You'll carry on where you left off once their phone is back." }; }
+    if (!net.connected && started) { paused = true; t = { main: 'Reconnecting…', sub: 'Your session is paused, not lost.' }; }
+    if (!started && !P[them].present) t = { main: 'Your partner left', sub: `They can come back with the code ${HS.room}.` };
+    else if (!started && !host && P[them].present && performance.now() - lastSyncAt > 5000) t = { main: "Connecting to your partner's phone…", sub: 'It runs the session. Keep your finger on.' };
+    document.body.classList.toggle('duo-paused', paused);
+    $('duoPauseText').textContent = t.main || 'Paused';
+    $('duoPauseSub').textContent = t.sub || '';
     $('duoCoach').textContent = t.main || '';
     $('duoSub').textContent = t.sub || '';
+    $('duoCoach').parentElement.classList.toggle('why', !!t.why);
     // stats
     const gap = myBpm && P[them].bpm && live(me) && live(them) ? Math.abs(myBpm - P[them].bpm) : null;
     $('duoGap').textContent = gap === null ? '–' : gap < 1 ? 'same' : `${Math.round(gap)} bpm`;
     const C = S.C;
     $('duoTogether').textContent = C === null || C === undefined ? (S.wob && Math.min(...S.wob) < 0.7 ? 'breathe deeper' : 'tuning in…') : `${Math.round(Math.max(0, C) * 100)}%`;
     $('duoRate').textContent = S.guide && S.guide.on ? `${S.guide.rate}/min` : 'soon';
-    $('duoTime').textContent = S.startedAt ? clockTxt((S.finale ? S.finale.ms : net.serverNow() - S.startedAt)) : '0:00';
+    $('duoTime').textContent = clockTxt(S.finale ? S.finale.ms : host ? elapsedNow() : S.elapsed || 0);
     const word = C === null || C === undefined ? '' : C >= 0.6 ? 'moving together' : C >= 0.3 ? 'coming together' : 'not together yet';
     $('duoWavesVal').textContent = word;
     $('duoWavesVal').classList.toggle('together', C >= 0.6);
@@ -336,9 +549,10 @@
     const fingerBad = !myAdvice.finger || !live(me);
     $('duoFinger').classList.toggle('on', fingerBad && !S.finale);
     $('duoFingerText').textContent = !myAdvice.finger ? (myAdvice.msg || 'Put your fingertip back on the camera') : (myAdvice.tip || myAdvice.msg || 'Hold still…');
-    // reaching sync: chime, then the ending after the hearts have merged
+    // reaching sync: chime; winning: the ending after the hearts have merged
     if (synced && !wasSynced) { HS.chime(); if (navigator.vibrate && !calm) navigator.vibrate([30, 80, 30, 80, 60]); }
     wasSynced = synced;
+    if (S.finale && !historySaved) saveHistory(true);
     if (S.finale && !finaleOn && !finaleTimer) finaleTimer = setTimeout(showFinale, calm ? 600 : 3600);
   }
   let wasSynced = false;
@@ -346,6 +560,23 @@
 
   // ---------------------------------------------------------------- the ending
   let finaleOn = false, finaleTimer = 0;
+  function cardData() {
+    const f = S.finale;
+    const names = { A: 'You', B: solo ? 'Practice partner' : 'Partner' };
+    // the card always shows you as A (left, your colour)
+    const mapK = (o) => (o ? { A: o[me], B: o[them] } : null);
+    return {
+      title: 'In sync', time: 'You found each other in ' + fmtTime(f.ms), line: journey(f), history: historyText,
+      t0: f.t0 || S.startedAt, t1: f.t1 || net.serverNow(), beats: { A: beats[me], B: beats[them] }, names, colors: colours,
+      followed: mapK(f.followed || S.followed), stretch: f.stretch || Summary.bestStretch(timeline.samples), bpm: mapK(f.bpm),
+    };
+  }
+  function journey(f) {
+    const g0 = f.gap0, g1 = f.gapEnd;
+    return g0 != null && g1 != null && g0 - g1 >= 2
+      ? `Your heart rates went from ${Math.round(g0)} bpm apart to ${Math.max(0, Math.round(g1))}.`
+      : g1 != null ? `${Math.max(0, Math.round(g1))} bpm apart, and still rising and falling as one.` : '';
+  }
   function showFinale() {
     finaleTimer = 0;
     if (!S.finale) return;
@@ -353,10 +584,9 @@
     const f = S.finale;
     $('duoFinaleTitle').textContent = 'In sync';
     $('duoFinaleTime').textContent = 'You found each other in ' + fmtTime(f.ms);
-    const g0 = f.gap0, g1 = f.gapEnd;
-    $('duoFinaleJourney').textContent = g0 != null && g1 != null && g0 - g1 >= 2
-      ? `Your heart rates went from ${Math.round(g0)} bpm apart to ${Math.max(0, Math.round(g1))}.`
-      : g1 != null ? `${Math.max(0, Math.round(g1))} bpm apart, and still rising and falling as one.` : '';
+    $('duoFinaleJourney').textContent = journey(f);
+    $('duoFinaleHistory').textContent = historyText;
+    Summary.draw($('duoCard'), cardData());
     const el = $('duoFinale');
     el.hidden = false;
     requestAnimationFrame(() => el.classList.add('on'));
@@ -365,8 +595,15 @@
     clearTimeout(finaleTimer); finaleTimer = 0;
     finaleOn = false;
     const el = $('duoFinale'); el.classList.remove('on'); el.hidden = true;
-    burstDone = false;
+    burstDone = false; historySaved = false; historyText = '';
+    if (!host) timeline.reset();
   }
+  $('duoSave').onclick = async () => {
+    const b = $('duoSave'), old = b.textContent;
+    const r = await Summary.save($('duoCard'), `heart-sync-${new Date().toISOString().slice(0, 10)}.png`);
+    b.textContent = r === 'downloaded' ? 'Saved ✓' : r === 'shared' ? 'Shared ✓' : old;
+    setTimeout(() => { b.textContent = old; }, 1800);
+  };
 
   // ---------------------------------------------------------------- animation
   let mergeT = 0, burstDone = false, lastFrame = performance.now();
@@ -398,6 +635,16 @@
       const sc = (0.94 + 0.08 * size) * (1 + 0.1 * env) * (1 + 0.22 * ease(mergeT));
       el.style.transform = `translate(${(pos[k] - r).toFixed(1)}px, ${(cy - r).toFixed(1)}px) scale(${sc.toFixed(4)})`;
       el.style.width = el.style.height = (2 * r).toFixed(1) + 'px';
+    }
+    // hold to win: a ring around the merged heart fills while you stay in sync
+    const hold = $('duoHold');
+    const holding = !!S.flooded && !S.finale;
+    hold.classList.toggle('on', holding && mergeT > 0.6);
+    if (holding) {
+      const hr = r * 1.55;
+      hold.style.width = hold.style.height = (2 * hr).toFixed(1) + 'px';
+      hold.style.transform = `translate(${(cx - hr).toFixed(1)}px, ${(cy - hr).toFixed(1)}px)`;
+      $('duoHoldArc').style.strokeDashoffset = (301.6 * (1 - (S.hold || 0))).toFixed(1);
     }
     if (mergeT > 0.86 && !burstDone && synced) { burstDone = true; const cr = $('duoFx').getBoundingClientRect(); fx.burst(cx + st.left - cr.left, cy + st.top - cr.top); }
     if (!synced && mergeT < 0.2) burstDone = false;
@@ -453,7 +700,8 @@
     ctx.strokeStyle = 'rgba(255,255,255,0.1)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke();
     for (const k of [them, me]) {
-      const s = Bond.hrSeries(beats[k]).filter((p) => p.t > x0 - 2000);
+      const recent = beats[k].filter((t) => t > x0 - 15000);
+      const s = Bond.hrSeries(recent).filter((p) => p.t > x0 - 2000);
       if (s.length < 4) continue;
       const ts = [], ys = [];
       for (let t = Math.max(x0, s[0].t), j = 0; t <= s[s.length - 1].t; t += 250) {

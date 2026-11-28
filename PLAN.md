@@ -30,7 +30,8 @@ Edit this file freely; it's the source of truth for what we build.
 | `public/ppg.js` | Signal processing: brightness samples → beats, bpm, quality |
 | `public/phone.html` / `phone.js` | Camera, torch, finger detection, debug waveform, breathing guide; sends beats and raw samples |
 | `public/net.js` | WebSocket with auto-reconnect, clock sync with the server, shared breathing-guide clock |
-| `public/display.html` / `display.js` | Two hearts, bpm, QR codes, bond meter (tempo + breath), breathing circle, sound, red flood; `?sim=1` fakes two players |
+| `public/display.html` / `display.js` | Two hearts, bpm, QR codes, bond meter, breathing circle, sound, hold-to-win ring, ending with summary card; `?sim=1` fakes two players |
+| `public/summary.js` | The end-of-session card (whole-session waves, best stretch, breaths followed, Save image) and the phone's session history |
 | `public/duo.js` | Online session with no big screen (`phone?room=CODE`): the session runs on the phones, A's phone is in charge |
 | `public/hearts-fx.js` | `HeartClock` (the hearts' pictures drift into one shared rhythm as the bond grows) and `HeartFX` (glow, light threads, sparks, merge burst) |
 | `public/bond.js` | Sync maths, plus the `BondMeter` that the display and the analysis tool share |
@@ -38,6 +39,7 @@ Edit this file freely; it's the source of truth for what we build.
 | `tools/sim-phone.js` | A fake phone that breathes, and follows the guide, for testing without fingers |
 | `tools/analyse.js` | Re-runs the bond (and the beat detector) over a recording with any settings |
 | `tools/replay.js` | Plays a recording back into the big screen |
+| `tools/tune-levels.js` | `npm run tune`: time to win per difficulty level on simulated pairs |
 
 ### How the pulse is detected (`ppg.js`)
 1. Average the red and green channels of each camera frame (about 30 fps). Use whichever channel is cleaner.
@@ -48,25 +50,22 @@ Edit this file freely; it's the source of truth for what we build.
 6. bpm = median of the last 5 intervals. Quality = how regular those intervals are.
 
 ### Bond maths (`bond.js`)
-There are two ways to be in sync, and the bond takes whichever is stronger.
+The score is how well the two heart rates **move together**, plus a small bonus for similar heart rates.
 
-**Tempo:** the hearts beat at the same rate, ideally in step.
-- **Rate match:** R = exp(−|f_A − f_B| / 4 bpm)
-- **Phase lock:** PLV = |mean of e^{iφ}|, where φ is A's position within its own beat (0 to 2π) at each of B's beats.
-- tempo = 0.6·R + 0.4·PLV
-
-**Breath:** the heart rates rise and fall *together*.
+**Together (breath):** the heart rates rise and fall *together*.
 - Heart rate speeds up on every in-breath and slows on every out-breath (respiratory sinus arrhythmia). Two people breathing together get matching wobbles in heart rate, even if their resting rates are far apart.
-- C = correlation of the two heart-rate curves over the last 30 s. Each curve is resampled at 4 Hz with its slow trend removed, and missed or extra beats are dropped. C needs at least 10 s of shared data and a wobble of at least 0.7 bpm on both sides; otherwise there's no breath score.
-- breath = clamp(C / 0.8, 0, 1)
+- C = correlation of the two heart-rate curves over the last 30 s. Each curve is resampled at 4 Hz with its slow trend removed, and missed or extra beats are dropped. The waves may be offset by up to 2 s. C needs at least 10 s of shared data and a wobble of at least 0.7 bpm on both sides; otherwise there's no breath score.
+- breath = clamp(C / cFull, 0, 1)
 
-**raw** = max(tempo, breath). The displayed bond moves 20% of the way to the raw value on each beat.
-- The bond fades if a heart goes quiet for 3 s. The red flood turns on at ≥ 90% and off below 80%.
+**Similar (rate):** rate = exp(−|f_A − f_B| / 10 bpm), a small bonus.
+
+**raw** = 0.9 · breath + 0.1 · rate (`wRate` = 0.1). "In sync" is at 0.9, so a perfect breath match reaches sync at **any** gap in heart rate; similar rates only make it a little easier. The rate match R and phase lock PLV are still worked out for the rhythm panel, but they are not scored: two separate hearts don't lock beat for beat, and at close rates PLV is high by chance. (The old score was max(tempo, breath), which let two people with similar resting rates "sync" without breathing together.)
+- The displayed bond moves `rate` (10% at Normal) of the way to the raw value on each beat. It fades if a heart goes quiet for 3 s. "In sync" turns on at ≥ `on` and off below `off`.
+- **Hold to win:** the round is won only after staying in sync for `holdMs` (15 s at Normal). A ring round the merged heart fills; dropping out drains it twice as fast.
+- **Difficulty levels** (`Bond.LEVELS`): Gentle (in sync at 85%, bond rises fast, hold 12 s, cFull 0.75), Normal (90%, hold 15 s, cFull 0.8), Deep (90%, slow rise, hold 25 s, cFull 0.85).
 - **Per-breath feedback (green dots):** after each breath of the guide, each person's heart-rate curve over that breath is compared with the guide's shape (highest at the end of the in-breath, allowing the heart to lag by up to 2 s). Correlation ≥ 0.5 and a swing of ≥ 2 bpm earn a green dot. This is only feedback, so players feel progress every ~10 s; the bond itself still comes from C.
-- **Settings check (synthetic):** with these values, pairs following the guide flood in a median ~16 s, and about 1 in 100 pairs breathing clearly differently floods by luck. The old values (15 s, 0.85, 15%) took ~22 s with no chance floods. Real data may need different values.
-- Every number above can be changed from the display URL (`?sigma=6&cFull=0.8…`) or in `tools/analyse.js`.
-
-**Why two paths?** With tempo alone, the score is set almost entirely by the two *resting* heart rates, which people can't really change. Simulated pairs breathing perfectly together scored 97% when their resting rates matched, 44% at 4 bpm apart and 13% at 10 bpm apart. Most pairs could never win. The breath path makes "breathe together" the way to win, and the guide gives people something to do. On synthetic data, pairs breathing together reach "IN SYNC" in about 20–30 s whatever their resting rates. Pairs breathing on their own average about 0.15. **This still has to be checked on real people** (see the test protocol).
+- **Settings check (synthetic, `npm run tune`):** simulated pairs who slowly start following the 6/min guide, 4 min each, 60 pairs per level. Gentle: 60/60 win, median 74 s; Normal: 57/60, median 87 s; Deep: 46/60, median 101 s. Pairs breathing at their own paces win by luck 14/60, 7/60 and 4/60 times over 4 minutes. **Re-tune on real recordings** (`npm run analyse -- file.jsonl --level=normal`).
+- Every number above can be changed from the display URL (`?level=deep&cFull=0.8&hold=20…`) or in `tools/analyse.js`.
 - **Clock sync:** each phone estimates its clock offset from the server as server time − round-trip midpoint, keeping the fastest of the last 10 pings. Beat times are sent in server time, so both phones' beats are directly comparable.
 
 ### Draft test protocol (on the day, in the hall)
@@ -126,4 +125,7 @@ There are two ways to be in sync, and the bond takes whichever is stronger.
 - [x] Ending: reaching IN SYNC finishes the attempt. Score freezes, full-screen ending (red flood, merged beating heart, 'A & B synced in X', how far the heart rates came, chime even with sound off), phones show 'You synced in X'. Timer starts when both pulses are found. N / click to play again
 - [x] Fix: drifting/weak signal read as exactly 40 bpm and the number froze (seen on a real phone for ~30 s). Rhythm answers at the edge of the range or without a clear dip between beats are rejected; search 45-180 bpm; slow readings (<55) need a clearer rhythm; a new reading appears only once two estimates agree; hold <=3 s; a shown value not confirmed for 6 s is dropped. Real session replay: 27 floor readings -> 0, longest frozen value 22 s -> 4.5 s; weak signal now shows '--'
 - [x] iPhone app: native pulse camera (60 fps, torch, exposure/ISO/WB/focus locked once the finger is on, unlocked when off; stabilisation/HDR/low-light boost off) feeding the unchanged web detector; partner heartbeat felt as a lub-dub vibration (server forwards each beat to the other phone as partnerBeat). Synthetic: 60 fps cuts beat-timing errors on noisy signals by ~40-65%. Needs an Xcode rebuild
+- [x] Score = 0.9 × moving together + 0.1 × similar heart rates (the tempo/phase-lock route is gone from the score); phase easing off by default
+- [x] Intro (3 steps, once, skippable); larger breathing words; summary card at the end with Save image; phone session history ("your 3rd session, 20 s faster")
+- [x] Eyes-closed breathing cues (rising/falling tone; app vibration at each turn); Practice alone with a made-up partner; hold to win + Gentle/Normal/Deep; coaching says why the bond is dropping; online sessions pause and resume when a phone drops out (A's phone also survives a reload)
 - [x] Phones play the partner's heartbeat as a soft lub-dub sound (pitched for phone speakers) and the chime on sync; settings switches for sound and (app) vibration; the app plays sound even with the silent switch on (needs an Xcode rebuild for that part)

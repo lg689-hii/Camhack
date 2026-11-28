@@ -143,6 +143,12 @@
     if (navigator.vibrate) navigator.vibrate(20);
     location.href = `phone?room=${v}&p=B&join=1`;
   };
+  // practice alone: the online session with a made-up partner (duo.js, ?solo=1)
+  $('soloOpen').onclick = () => {
+    if (navigator.vibrate) navigator.vibrate(20);
+    location.href = `phone?room=${newCode()}${newCode()}&p=A&solo=1`;
+  };
+  if (window.Summary) $('welcomeHistory').textContent = Summary.History.brief();
   if (location.hash === '#online') showOnline(true);
   document.addEventListener('visibilitychange', () => { if (document.hidden && stream) close(); });
   if (location.hash === '#scan') open(); // arriving from "Scan the code" elsewhere

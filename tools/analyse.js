@@ -6,7 +6,7 @@
 //   node tools/analyse.js recordings/<file>.jsonl --every=2      print a line every 2 s (default 5)
 //   node tools/analyse.js recordings/<file>.jsonl --round=2      only round 2 (rounds are marked with N on the display)
 //
-// Settings: wRate, sigmaRate, cFull, minWobble, window (s), maxLag (s), breath=0, rate, on, off, fade (see public/bond.js)
+// Settings: level (gentle|normal|deep), hold (s), wRate, sigmaRate, cFull, minWobble, window (s), maxLag (s), breath=0, rate, on, off, fade (see public/bond.js)
 const fs = require('fs');
 const { BondMeter } = require('../public/bond.js');
 const { PPGDetector } = require('../public/ppg.js');
@@ -18,6 +18,9 @@ const flags = {};
 for (const a of args) if (a.startsWith('--')) { const [k, v] = a.slice(2).split('='); flags[k] = v === undefined ? true : v; }
 
 const opts = {};
+// --level=gentle|normal|deep: the difficulty presets (on, off, rate, holdMs, cFull), before any other flags
+if (flags.level) Object.assign(opts, require('../public/bond.js').levelOpts(flags.level));
+if ('hold' in flags) opts.holdMs = Number(flags.hold) * 1000;
 for (const k of ['wRate', 'sigmaRate', 'sigma', 'wR', 'wP', 'cFull', 'minWobble', 'rate', 'on', 'off', 'fade']) if (k in flags) opts[k] = Number(flags[k]);
 if ('window' in flags) opts.windowMs = Number(flags.window) * 1000;
 if ('maxLag' in flags) opts.maxLagMs = Number(flags.maxLag) * 1000;   // --maxLag=0: compare the waves at the same moment only
@@ -81,7 +84,7 @@ rounds.forEach((round, i) => {
   const lastBeat = { A: -1e15, B: -1e15 };
   const t0 = events[0][1], tEnd = events[events.length - 1][1];
   let nextTick = t0 + 250, nextPrint = t0, ei = 0;
-  let peak = 0, floodAt = null, floodMs = 0;
+  let peak = 0, floodAt = null, floodMs = 0, wonAt = null;
   console.log('   time  bpm A  bpm B |  rate (PLV) | together (C) |  raw  | bond');
   for (let t = t0; t <= tEnd + 250; t = nextTick, nextTick += 250) {
     while (ei < events.length && events[ei][1] <= t) {
@@ -91,6 +94,7 @@ rounds.forEach((round, i) => {
     meter.tick(t - lastBeat.A < 3000, t - lastBeat.B < 3000);
     peak = Math.max(peak, meter.bond);
     if (meter.flooded) { floodMs += 250; if (floodAt === null) floodAt = t - t0; }
+    if (meter.won && wonAt === null) wonAt = t - t0;
     if (t >= nextPrint) {
       nextPrint += every;
       const L = meter.last;
@@ -99,5 +103,6 @@ rounds.forEach((round, i) => {
   }
   console.log(`peak bond ${(peak * 100).toFixed(0)}% · ` +
     (floodAt === null ? 'never reached IN SYNC' : `IN SYNC after ${(floodAt / 1000).toFixed(0)} s, for ${(floodMs / 1000).toFixed(0)} s in total`) +
+    (wonAt === null ? ` · not won (needs ${(meter.holdMs / 1000).toFixed(0)} s in a row)` : ` · WON after ${(wonAt / 1000).toFixed(0)} s (held ${(meter.holdMs / 1000).toFixed(0)} s)`) +
     ` · over ${((tEnd - t0) / 1000).toFixed(0)} s`);
 });

@@ -77,6 +77,7 @@
           <div class="heart-slot a"><div class="heart idle" id="heartA" aria-hidden="true"><img class="heart-art" src="heart-dots.webp" alt=""></div></div>
           <div class="heart-slot b"><div class="heart idle" id="heartB" aria-hidden="true"><img class="heart-art" src="heart-dots.webp" alt=""></div></div>
           <div id="flood">In sync</div>
+          <svg id="holdRing" viewBox="0 0 100 100" aria-hidden="true"><circle class="dh-bg" cx="50" cy="50" r="48"/><circle class="dh-fg" id="holdArc" cx="50" cy="50" r="48" stroke-dasharray="301.6" stroke-dashoffset="301.6"/></svg>
         </div>
         <div class="people">
           <div class="person">
@@ -101,7 +102,7 @@
     </div>
   </section>
   <section class="practice-tools" aria-label="Practice controls">
-    <button id="guideToggle">Breathing guide</button><button id="musicToggle">Music</button><button id="soundToggle">Heartbeat sound</button><button id="rhythmToggle">Rhythm details</button><button id="runsOpen2" class="plain-tool" type="button">Runs &amp; export</button><button id="appearanceOpen2" class="plain-tool next" type="button">Appearance</button>
+    <button id="guideToggle">Breathing guide</button><button id="levelToggle" class="level-tool" type="button" title="Difficulty (key L)">Level: Normal</button><button id="musicToggle">Music</button><button id="soundToggle">Heartbeat sound</button><button id="rhythmToggle">Rhythm details</button><button id="runsOpen2" class="plain-tool" type="button">Runs &amp; export</button><button id="appearanceOpen2" class="plain-tool next" type="button">Appearance</button>
   </section>
   <dialog id="runs" class="runs" aria-labelledby="runsTitle">
     <form method="dialog"><button aria-label="Close" class="close">×</button></form>
@@ -144,15 +145,22 @@
   </div>
 </div>
 </main>
-<div id="hint" style="display:none">G breathing guide · [ ] slower/faster · B music · M heartbeat sound · E runs · R reset · N mark round · T rhythm panel · D debug · F fullscreen</div>
+<div id="hint" style="display:none">G breathing guide · [ ] slower/faster · L level · B music · M heartbeat sound · E runs · R reset · N mark round · T rhythm panel · D debug · F fullscreen</div>
 <!-- the ending: shown once both hearts are in sync (click or press N to play again) -->
 <div id="finale" hidden role="dialog" aria-live="assertive" aria-labelledby="finaleTitle">
   <canvas id="finaleFx" aria-hidden="true"></canvas>
-  <div id="finaleHeart" aria-hidden="true"><img src="heart-dots.webp" alt=""></div>
-  <h2 id="finaleTitle">A &amp; B synced</h2>
-  <p id="finaleTime"></p>
-  <p id="finaleJourney"></p>
-  <p class="finale-again">Press N or click anywhere to play again</p>
+  <div class="finale-main">
+    <div id="finaleHeart" aria-hidden="true"><img src="heart-dots.webp" alt=""></div>
+    <h2 id="finaleTitle">A &amp; B synced</h2>
+    <p id="finaleTime"></p>
+    <p id="finaleJourney"></p>
+    <p id="finaleStats"></p>
+    <p class="finale-again">Press N or click anywhere to play again</p>
+  </div>
+  <div class="finale-side">
+    <canvas id="finaleCard" width="1080" height="1350" aria-label="Summary: both heart-rate waves over the whole session, the best stretch together and the breaths each heart followed"></canvas>
+    <button id="finaleSave" type="button">Save image</button>
+  </div>
 </div>
 <style>
   /* the ending (kept here, separate from meditation.css) */
@@ -172,11 +180,26 @@
   #finaleJourney { margin: 6px 0 0; font-size: clamp(16px, 1.6vw, 22px); opacity: .85; max-width: 32em; }
   .finale-again { margin-top: 26px; font-size: 15px; opacity: .65; letter-spacing: .04em; }
   #finaleFx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-  #finale > :not(canvas) { position: relative; transform: translateY(10px); opacity: 0; transition: transform 1.2s ease, opacity 1.2s ease; }
-  #finale.on > #finaleTitle { transition-delay: 1.2s; } #finale.on > #finaleTime { transition-delay: 1.6s; }
-  #finale.on > #finaleJourney { transition-delay: 2.1s; } #finale.on > .finale-again { transition-delay: 3s; }
-  #finale.on > :not(canvas) { transform: none; opacity: 1; }
-  #finale.on > #finaleHeart { transform: scale(1); }
+  #finale { flex-direction: row; gap: clamp(28px, 5vw, 90px); overflow-y: auto; padding: 32px; }
+  .finale-main { display: flex; flex-direction: column; align-items: center; gap: 10px; position: relative; }
+  .finale-main > :not(#finaleHeart), .finale-side { position: relative; transform: translateY(10px); opacity: 0; transition: transform 1.2s ease, opacity 1.2s ease; }
+  #finale.on #finaleTitle { transition-delay: 1.2s; } #finale.on #finaleTime { transition-delay: 1.6s; }
+  #finale.on #finaleJourney, #finale.on #finaleStats { transition-delay: 2.1s; } #finale.on .finale-again { transition-delay: 3s; }
+  #finale.on .finale-side { transition-delay: 2.6s; }
+  #finale.on .finale-main > :not(#finaleHeart), #finale.on .finale-side { transform: none; opacity: 1; }
+  #finaleStats { margin: 0; font-size: clamp(15px, 1.3vw, 19px); opacity: .8; }
+  .finale-side { display: flex; flex-direction: column; align-items: center; gap: 14px; flex: none; }
+  #finaleCard { height: min(78vh, 760px); width: auto; aspect-ratio: 1080 / 1350; border-radius: 18px; box-shadow: 0 24px 60px #0008; cursor: default; }
+  #finaleSave { min-height: 48px; padding: 0 28px; border-radius: 14px; border: 1px solid #ffffff55; background: #ffffff14; color: inherit; font: 600 16px system-ui, sans-serif; cursor: pointer; }
+  #finaleSave:hover { background: #ffffff26; }
+  @media (max-width: 900px), (max-aspect-ratio: 1/1) { #finale { flex-direction: column; justify-content: safe center; } #finaleCard { height: auto; width: min(86vw, 420px); } #finaleHeart { width: min(30vmin, 200px); } }
+  #holdRing { position: absolute; left: 50%; top: 50%; width: min(46%, 70cqh); aspect-ratio: 1; transform: translate(-50%, -50%); pointer-events: none; opacity: 0; transition: opacity .8s; }
+  #holdRing.on { opacity: 1; }
+  #holdRing circle { fill: none; stroke-width: 1.6; }
+  #holdRing .dh-bg { stroke: #ffffff22; }
+  #holdRing .dh-fg { stroke: #abe5a6; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50px 50px; transition: stroke-dashoffset .3s linear; filter: drop-shadow(0 0 6px #abe5a6aa); }
+  #coach.why { color: #b5651d; }
+  .immersive #coach.why { color: #ffd9a8; }
   @media (prefers-reduced-motion: reduce) { #finale, #finale > *, #finaleHeart { transition: none; } #finaleHeart.beat img { animation: none; } }
 </style>
 <script src="vendor/qrcode.js"></script>
@@ -186,6 +209,7 @@
 <script src="appearance.js"></script>
 <script src="music.js"></script>
 <script src="hearts-fx.js"></script>
+<script src="summary.js"></script>
 <script src="display.js"></script>
 </body>
 </html>

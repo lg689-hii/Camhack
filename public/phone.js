@@ -111,6 +111,7 @@
     });
   }
   let wasSynced = false;
+  let lastFinaleId = null, historyLine = '';
 
   // what the online session (duo.js) needs from this page
   window.HS = Object.assign(window.HS || {}, {
@@ -152,6 +153,13 @@
     if (m.type === 'coach') {
       if (m.flooded && !wasSynced) chime();
       wasSynced = !!m.flooded;
+      // the round was won: keep it in this phone's history (once per round)
+      if (m.finale && m.finale.id !== lastFinaleId && window.Summary) {
+        lastFinaleId = m.finale.id;
+        Summary.History.add({ ms: m.finale.ms, won: true, mode: 'screen', level: m.level || 'normal' });
+        historyLine = Summary.History.line();
+      }
+      if (!m.finale) historyLine = '';
     }
   }
 
@@ -542,8 +550,9 @@
       rawBatch = [];
     }
     const d = current();
-    net.send({ type: 'status', finger, live, bpm: finger && live ? d.bpm : null, quality: finger ? d.quality : 0, torch: useScreenLight ? 'screen' : torch });
-    if (room) emit('status', { finger, live, bpm: finger && live ? d.bpm : null, quality: finger ? d.quality : 0 });
+    const moved = performance.timeOrigin + performance.now() - diag.movedAt < 1500; // the finger shifted just now
+    net.send({ type: 'status', finger, live, moved, bpm: finger && live ? d.bpm : null, quality: finger ? d.quality : 0, torch: useScreenLight ? 'screen' : torch });
+    if (room) emit('status', { finger, live, moved, bpm: finger && live ? d.bpm : null, quality: finger ? d.quality : 0 });
     // remember this lens/light once it has given a clear pulse
     if (finger && live && d.quality > 0.6 && track()) {
       const label = track().label;
@@ -588,6 +597,7 @@
     $('coachbond').textContent = coach.bond + '%';
     $('coachfill').style.width = coach.bond + '%';
     $('coachtext').textContent = mine.text || '';
+    $('coachhist').textContent = historyLine;
     const b = Array.isArray(mine.breaths) ? mine.breaths : [];
     $('coachdots').innerHTML = b.length ? '<span>Your breaths</span>' + b.map((g) => `<i class="${g ? 'good' : ''}"></i>`).join('') : '';
   }
@@ -606,4 +616,102 @@
     requestAnimationFrame(drawGuide);
   }
   drawGuide();
+
+  // ---- breathing cues you don't have to watch, so you can close your eyes:
+  //  * a soft tone that rises as you breathe in and falls as you breathe out
+  //  * a light vibration at each turn between in and out (in the iPhone app:
+  //    a few rising taps for "in", two soft taps for "out"; Android: a short buzz)
+  // Both follow the same guide clock as the circle. Off by default.
+  let cueTone = store.get('cueTone') === true;
+  let cueBuzz = store.get('cueBuzz') === true;
+  const canBuzz = () => nativeApp || !!navigator.vibrate;
+  let tone = null, lastInhale = null;
+  function guideNow() { const g = room ? window.HS.guide : guide; return g && g.on ? g : null; }
+  function makeTone() {
+    ensureAudio();
+    if (!ac || tone) return;
+    const g = ac.createGain(); g.gain.value = 0; g.connect(ac.destination);
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.connect(g);
+    const o1 = ac.createOscillator(), o2 = ac.createOscillator(), g2 = ac.createGain();
+    o1.type = 'sine'; o2.type = 'sine'; g2.gain.value = 0.35;
+    o1.connect(lp); o2.connect(g2); g2.connect(lp);
+    o1.start(); o2.start();
+    tone = { g, o1, o2 };
+  }
+  function cueTick() {
+    const g = guideNow();
+    const synced = room ? !!(window.HS.synced) : !!wasSynced;
+    const on = g && stream && !replaced;
+    const ph = on ? breathPhase(g, net.serverNow()) : null;
+    if (cueTone && on && !synced) {
+      makeTone();
+      if (tone) {
+        const t = ac.currentTime;
+        // pitch follows the breath (a calm fifth on top); volume swells a little with it
+        const f = 174 + 88 * ph.size;
+        tone.o1.frequency.setTargetAtTime(f, t, 0.08);
+        tone.o2.frequency.setTargetAtTime(f * 1.5, t, 0.08);
+        tone.g.gain.setTargetAtTime(0.035 + 0.05 * ph.size, t, 0.15);
+      }
+    } else if (tone) tone.g.gain.setTargetAtTime(0, ac.currentTime, 0.3);
+    if (on && !synced) {
+      if (lastInhale !== null && ph.inhale !== lastInhale && cueBuzz) {
+        if (nativeApp) toApp({ cmd: 'haptic', kind: ph.inhale ? 'in' : 'out' });
+        else if (navigator.vibrate) navigator.vibrate(ph.inhale ? [18, 90, 18, 90, 30] : [40, 120, 20]);
+      }
+      lastInhale = ph.inhale;
+    } else lastInhale = null;
+  }
+  setInterval(cueTick, 50);
+  function renderCueButtons() {
+    $('cueToneToggle').textContent = `Breathing tone: ${cueTone ? 'on' : 'off'}`;
+    $('cueToneToggle').setAttribute('aria-pressed', String(cueTone));
+    $('cueBuzzToggle').textContent = `Vibrate at each breath: ${cueBuzz ? 'on' : 'off'}`;
+    $('cueBuzzToggle').setAttribute('aria-pressed', String(cueBuzz));
+    $('cueBuzzToggle').style.display = canBuzz() ? '' : 'none';
+    const both = cueTone || cueBuzz;
+    for (const id of ['cuesQuick', 'duoCues']) {
+      const b = $(id); if (!b) continue;
+      b.setAttribute('aria-pressed', String(both));
+      b.querySelector('span').textContent = both ? 'Eyes-closed cues on' : 'Close your eyes?';
+    }
+  }
+  $('cueToneToggle').onclick = () => { cueTone = !cueTone; store.set('cueTone', cueTone); ensureAudio(); renderCueButtons(); };
+  $('cueBuzzToggle').onclick = () => { cueBuzz = !cueBuzz; store.set('cueBuzz', cueBuzz); if (cueBuzz && nativeApp) toApp({ cmd: 'haptic', kind: 'in' }); renderCueButtons(); };
+  // one tap for both: "close your eyes" turns the tone and the vibration on (or both off)
+  for (const id of ['cuesQuick', 'duoCues']) {
+    const b = $(id); if (!b) continue;
+    b.onclick = () => {
+      const on = !(cueTone || cueBuzz);
+      cueTone = on; cueBuzz = on && canBuzz();
+      store.set('cueTone', cueTone); store.set('cueBuzz', cueBuzz);
+      ensureAudio(); renderCueButtons();
+    };
+  }
+  renderCueButtons();
+  window.HS.cues = () => cueTone || cueBuzz;
+
+  // ---- the intro: three steps before the first session, shown once
+  let introStep = 0;
+  function showIntro() {
+    introStep = 0;
+    $('intro').hidden = false;
+    document.body.classList.add('intro-on');
+    renderIntro();
+  }
+  function renderIntro() {
+    const steps = document.querySelectorAll('.intro-step'), dots = document.querySelectorAll('.intro-dots i');
+    steps.forEach((el, i) => el.classList.toggle('on', i === introStep));
+    dots.forEach((el, i) => el.classList.toggle('on', i === introStep));
+    $('introNext').textContent = introStep < steps.length - 1 ? 'Next' : "Let's begin";
+  }
+  function closeIntro() {
+    store.set('introSeen', true);
+    $('intro').hidden = true;
+    document.body.classList.remove('intro-on');
+  }
+  $('introNext').onclick = () => { if (introStep < 2) { introStep++; renderIntro(); } else closeIntro(); };
+  $('introSkip').onclick = closeIntro;
+  $('introAgain').onclick = () => { $('settings').close(); showIntro(); };
+  if (!store.get('introSeen') && !fakeBpm) showIntro();
 })();
