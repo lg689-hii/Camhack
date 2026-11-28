@@ -5,6 +5,13 @@
 // more light, so the average brightness dips slightly once per beat.
 // We remove slow drift, smooth out noise, flip the sign (so beats are peaks),
 // and detect peaks with a refractory period.
+//
+// Two outputs, for two jobs:
+//   beats  - one timestamp per heartbeat, timed to a fraction of a frame
+//            (drives the pumping hearts and the bond maths)
+//   bpm    - the rate to SHOW: taken from the rhythm of the last 6 s
+//            (autocorrelation), which is far steadier than beat-by-beat
+//            counting. Falls back to beat intervals until there's enough signal.
 (function (root) {
   'use strict';
 
@@ -12,6 +19,23 @@
     const s = xs.slice().sort((a, b) => a - b);
     const m = s.length >> 1;
     return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  }
+
+  // least-squares cubic through x[0..n-1]; returns the fitted values
+  function cubicFit(x) {
+    const n = x.length, K = 4;
+    const A = Array.from({ length: K }, () => new Array(K + 1).fill(0));
+    for (let i = 0; i < n; i++) {
+      const u = (2 * i) / (n - 1) - 1, p = [1, u, u * u, u * u * u];
+      for (let r = 0; r < K; r++) { for (let c = 0; c < K; c++) A[r][c] += p[r] * p[c]; A[r][K] += p[r] * x[i]; }
+    }
+    for (let c = 0; c < K; c++) { // Gaussian elimination
+      let piv = c; for (let r = c + 1; r < K; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+      [A[c], A[piv]] = [A[piv], A[c]];
+      for (let r = 0; r < K; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k <= K; k++) A[r][k] -= f * A[c][k]; }
+    }
+    const coef = A.map((row, r) => row[K] / row[r]);
+    return x.map((_, i) => { const u = (2 * i) / (n - 1) - 1; return coef[0] + coef[1] * u + coef[2] * u * u + coef[3] * u * u * u; });
   }
 
   class PPGDetector {
@@ -25,6 +49,10 @@
       // signal (0..255 scale). Below this it's camera noise, not a heartbeat:
       // a still picture otherwise produces perfectly regular fake "beats".
       this.minAmp = opts.minAmp ?? 0.08;
+      // ignore beats in the first moments after the finger goes on: the
+      // finger is still settling and the signal swings wildly
+      this.warmupMs = opts.warmupMs ?? 2500;
+      this.rhythmWinMs = opts.rhythmWinMs ?? 6000;
       this.reset();
     }
 
@@ -40,11 +68,19 @@
       this.bpm = null;
       this.quality = 0;
       this.amp = 0;         // peak-to-peak of the cleaned signal over the last 3 s
+      this.firstT = null;   // time of the first sample since reset
+      this.ibiBpm = null;   // rate from beat intervals (median of the last 5)
+      this.rhythmBpm = null; // rate from the rhythm of the last 6 s
+      this.rhythmStrength = 0; // 0..1: how strongly the signal repeats
+      this.lastRhythmT = 0;
     }
 
     // Push one sample. t in ms, v = mean brightness. Returns a beat
-    // {t, bpm, quality, ibi} if this sample confirmed a new beat, else null.
+    // {t, bpm, quality, ibi, filled} if this sample confirmed a new beat, else
+    // null. If `filled` is set, a missed beat at that time was filled in:
+    // treat it as a beat that happened just before this one.
     push(t, v) {
+      if (this.firstT === null) this.firstT = t;
       // 1. remove slow drift (finger pressure, exposure changes): fit a
       //    straight line to the last baselineMs and subtract its value now.
       //    (A plain moving average lags behind a drifting signal; a line fit doesn't.)
@@ -81,6 +117,9 @@
       }
       this.amp = hi - lo;
 
+      // the displayed rate: re-estimate from the rhythm twice a second
+      if (t - this.lastRhythmT >= 500) { this.lastRhythmT = t; this._updateRhythm(t); this._chooseBpm(); }
+
       // need a little history before trusting anything
       if (this.raw.length < 10 || this.sig.length < 4) return null;
 
@@ -104,7 +143,14 @@
       if (b < 0.5 * max) return null;
       if (this.amp < this.minAmp) return null; // too weak to be a real pulse
 
-      const tb = this.slope[m - 2].t;
+      if (this.slope[m - 2].t - this.firstT < this.warmupMs) return null; // finger still settling
+
+      // sub-frame timing: fit a parabola through the 3 slope samples around
+      // the peak and take its top. Frames are ~33 ms apart, so taking the
+      // frame's own time jitters each beat by up to +-17 ms (a few bpm).
+      const curv = a - 2 * b + c;
+      const shift = curv < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (a - c) / curv)) : 0;
+      const tb = this.slope[m - 2].t + shift * (this.slope[m - 1].t - this.slope[m - 3].t) / 2;
       // refractory period: ignore anything too soon after the last beat.
       // Once we know the rhythm, "too soon" = 60% of the usual interval,
       // which rejects most noise blips and the second bump in each beat.
@@ -112,10 +158,20 @@
       if (this.ibis.length >= 3) refractory = Math.max(refractory, 0.6 * median(this.ibis.slice(-5)));
       if (this.lastBeat !== null && tb - this.lastBeat < refractory) return null;
 
-      let ibi = null;
+      let ibi = null, filled = null;
       if (this.lastBeat !== null) {
         ibi = tb - this.lastBeat;
-        if (ibi >= this.minIbi && ibi <= this.maxIbi) {
+        // spike repair: an interval about twice the usual one is a missed
+        // beat. Fill it in halfway, so the beat stream (and the breath maths
+        // that reads it) doesn't see a fake sudden drop in heart rate.
+        const usual = this.ibis.length >= 3 ? median(this.ibis.slice(-5)) : null;
+        if (usual && ibi / usual > 1.7 && ibi / usual < 2.3) {
+          filled = this.lastBeat + ibi / 2;
+          this.beats.push(filled);
+          this.ibis.push(ibi / 2, ibi / 2);
+          while (this.ibis.length > 8) this.ibis.shift();
+          ibi = ibi / 2;
+        } else if (ibi >= this.minIbi && ibi <= this.maxIbi) {
           this.ibis.push(ibi);
           if (this.ibis.length > 8) this.ibis.shift();
         } else if (ibi > this.maxIbi) {
@@ -129,14 +185,69 @@
       if (this.beats.length > 20) this.beats.shift();
 
       this._updateStats();
-      return { t: tb, bpm: this.bpm, quality: this.quality, ibi };
+      // `filled`: time of a missed beat we filled in just before this one (or null)
+      return { t: tb, bpm: this.bpm, quality: this.quality, ibi, filled };
+    }
+
+    // Autocorrelation: compare the last 6 s of signal with time-shifted copies
+    // of itself. The shift where it lines up best is one heartbeat. A single
+    // missed or extra beat barely changes the answer.
+    _updateRhythm(t) {
+      this.rhythmBpm = null; this.rhythmStrength = 0;
+      const sig = this.sig.filter((p) => p.t >= t - this.rhythmWinMs);
+      if (sig.length < 20 || sig[sig.length - 1].t - sig[0].t < 4000) return;
+      if (sig[0].t - this.firstT < this.warmupMs - 500 && t - this.firstT < this.warmupMs + 4000) return; // settling junk still in the window
+      // resample onto an even 30 Hz grid
+      const fs = 30, t0 = sig[0].t, n = Math.floor(((sig[sig.length - 1].t - t0) / 1000) * fs);
+      const x = new Array(n);
+      for (let i = 0, j = 0; i < n; i++) {
+        const ti = t0 + (i * 1000) / fs;
+        while (j < sig.length - 2 && sig[j + 1].t < ti) j++;
+        const p = sig[j], q = sig[j + 1];
+        const u = q.t === p.t ? 0 : (ti - p.t) / (q.t - p.t);
+        x[i] = p.v + u * (q.v - p.v);
+      }
+      // remove slow drift across the window (fit and subtract a smooth cubic
+      // curve): leftover drift otherwise makes the rate read a little high
+      const trend = cubicFit(x);
+      let e0 = 0; for (let i = 0; i < n; i++) { x[i] -= trend[i]; e0 += x[i] * x[i]; }
+      if (e0 <= 0) return;
+      const lagMin = Math.round(0.33 * fs), lagMax = Math.min(Math.round(1.5 * fs), n - 10);
+      // average over the overlapping part only (dividing every shift by the
+      // same total would favour short shifts and read the rate too high)
+      const ac = [];
+      for (let L = 0; L <= lagMax + 1; L++) { let s = 0; for (let i = 0; i + L < n; i++) s += x[i] * x[i + L]; ac.push((s / (n - L)) / (e0 / n)); }
+      let best = -1, bestV = -Infinity;
+      for (let L = lagMin; L <= lagMax; L++) if (ac[L] > bestV) { bestV = ac[L]; best = L; }
+      if (best < 0) return;
+      // the best match might be TWO or THREE beats (reading half/third the
+      // rate): if there's a nearly-as-good match at 1/2 or 1/3 of that shift, use it
+      for (const k of [3, 2]) {
+        const c0 = Math.round(best / k);
+        if (c0 < lagMin) continue;
+        let cb = -1, cv0 = -Infinity;
+        for (let L = Math.max(lagMin, c0 - 2); L <= Math.min(lagMax, c0 + 2); L++) if (ac[L] > cv0) { cv0 = ac[L]; cb = L; }
+        if (cb > 0 && ac[cb] >= ac[cb - 1] && ac[cb] >= ac[cb + 1] && cv0 > 0.85 * bestV) { best = cb; bestV = cv0; break; }
+      }
+      const pa = ac[best - 1], pb = ac[best], pc = ac[best + 1];
+      const cv = pa - 2 * pb + pc;
+      const sh = cv < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (pa - pc) / cv)) : 0;
+      this.rhythmBpm = (60 * fs) / (best + sh);
+      this.rhythmStrength = Math.max(0, pb);
+    }
+
+    // show the rhythm rate when the signal clearly repeats, else beat intervals
+    _chooseBpm() {
+      if (this.rhythmBpm && this.rhythmStrength > 0.3 && this.amp >= this.minAmp) this.bpm = this.rhythmBpm;
+      else this.bpm = this.ibiBpm;
     }
 
     _updateStats() {
       const recent = this.ibis.slice(-5);
-      if (recent.length < 2) { this.bpm = null; this.quality = 0; return; }
+      if (recent.length < 2) { this.ibiBpm = null; this._chooseBpm(); this.quality = 0; return; }
       const med = median(recent);
-      this.bpm = 60000 / med;
+      this.ibiBpm = 60000 / med;
+      this._chooseBpm();
       // quality: how regular the recent intervals are (coefficient of variation)
       // robust spread (median absolute deviation) so one bad beat doesn't zero it
       const mad = median(recent.map((x) => Math.abs(x - med)));

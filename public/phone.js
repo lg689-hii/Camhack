@@ -202,6 +202,7 @@
     $('heart').classList.add('beat'); $('lens').classList.add('beat');
     setTimeout(() => { $('heart').classList.remove('beat'); $('lens').classList.remove('beat'); }, 120);
     if (beat.bpm) {
+      if (beat.filled) net.send({ type: 'beat', t: beat.filled + net.offset, bpm: beat.bpm, quality: beat.quality, filled: true }); // repaired missed beat
       net.send({ type: 'beat', t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality });
     }
     render();

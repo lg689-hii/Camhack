@@ -114,4 +114,6 @@ There are two ways to be in sync, and the bond takes whichever is stronger.
 - [ ] Final
 - [x] Cloudflare auto-deploy connected: https://camhack.lg689.workers.dev
 - [x] Lab page (`/lab`): one-phone diagnosis of sensing vs detector problems
-- [ ] Run Lab trials on real phones → decide: software fix (spike repair / rhythm rate) or native app / sensor
+- [x] Run Lab trials on real phones → first trial (iPhone, ultra-wide lens + torch): signal CLEAR (16.7 dB); detector jumpy (±4.4 bpm, read ~3 high) → software fix
+- [x] Detector fix: displayed bpm from the rhythm of the last 6 s (autocorrelation, drift removed); sub-frame beat timing; 2.5 s warm-up skip; missed beats (≈2× interval) filled in. Synthetic tests: shown rate 4-5× steadier, missed-beat jitter at 100 bpm ±149 → ±14 ms
+- [ ] Re-run Lab on real phones to confirm

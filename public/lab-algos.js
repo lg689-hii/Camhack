@@ -127,7 +127,12 @@
   function detectBeats(frames, ch, opts) {
     const det = new PPGmod.PPGDetector(opts);
     const idx = CH[ch], beats = [];
-    for (const f of frames) { const b = det.push(f[0], f[idx]); if (b) beats.push(b); }
+    for (const f of frames) {
+      const b = det.push(f[0], f[idx]);
+      if (!b) continue;
+      if (b.filled) beats.push({ t: b.filled, bpm: b.bpm, quality: b.quality, filled: true });
+      beats.push(b);
+    }
     return beats;
   }
 
@@ -244,8 +249,8 @@
     const corr = correctIBIs(beatTimes);
     const ac = autocorrRate(ch[best].y, 30);
     const methods = {
-      current: { label: 'Current detector (what the phone shows)', series: beats.filter((b) => b.bpm).map((b) => ({ t: b.t, bpm: b.bpm })) },
-      repaired: { label: 'Current + spike repair', series: bpmSeries(corr.accepted) },
+      current: { label: 'Detector: the number the phone shows', series: beats.filter((b) => b.bpm).map((b) => ({ t: b.t, bpm: b.bpm })) },
+      repaired: { label: 'Beat-by-beat intervals (+ extra repair)', series: bpmSeries(corr.accepted) },
       rhythm: { label: 'Rhythm-based (autocorrelation, 6 s window)', series: ac.map((a) => ({ t: frames[0][0] + a.t * 1000, bpm: a.bpm })) },
     };
     for (const k in methods) methods[k].stats = steadiness(methods[k].series.filter((s) => s.t - frames[0][0] > 6000));
@@ -278,7 +283,7 @@
       return { headline: 'NO FINGER: the lens wasn\'t covered for most of the test, so the numbers below mean nothing. Cover the camera and torch fully and run again.', problems, notes: good, level: 'bad' };
     }
     const cur = methods.current.stats, rep = methods.repaired.stats, rhy = methods.rhythm.stats;
-    const jumpy = cur.sd === null || cur.sd > 5 || cur.maxJump > 15;
+    const jumpy = cur.sd === null || cur.sd > 3 || cur.maxJump > 8; // what you'd notice on screen
     if (!rawOk) {
       headline = `SENSING PROBLEM: the heartbeat is barely visible in the raw camera signal (clarity ${snr.toFixed(1)} dB; want 8+). No detector can fix this: fix the light/finger/lens first, or use the native app / a clip-on sensor.`;
     } else if (jumpy) {
