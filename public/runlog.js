@@ -71,8 +71,6 @@
       rateGapMedian: r2(pct(gaps, 0.5)),
       C: { median: r2(pct(val('C'), 0.5)), p90: r2(pct(val('C'), 0.9)), needed: r2(o.cFull * o.on) },
       PLVmedian: r2(pct(val('PLV'), 0.5)),
-      PLVrealMedian: r2(pct(val('PLVreal'), 0.5)),
-      phaseAssisted: S.some((s) => s.assist > 0),
       wobble: { A: r2(pct(val('wobA'), 0.5)), B: r2(pct(val('wobB'), 0.5)), needed: o.minWobble },
       breathHits: { A: hit('A'), B: hit('B'), breaths: run.breaths.length, both: run.breaths.length ? r2(run.breaths.filter((x) => x.A && x.B).length / run.breaths.length) : null },
       breathLagMedianMs: pct(lags, 0.5),
