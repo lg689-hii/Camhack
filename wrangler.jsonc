@@ -1,6 +1,6 @@
 // Cloudflare deployment config. Cloudflare reads this on every push to GitHub.
 {
-  "name": "heart-sync",
+  "name": "camhack",
   "main": "worker/index.js",
   "compatibility_date": "2025-09-01",
   "assets": {

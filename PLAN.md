@@ -112,6 +112,6 @@ There are two ways to be in sync, and the bond takes whichever is stronger.
 - [x] Clearer game: step checklist, auto-starting guide, "tuning in" countdown, green dot per followed breath (big screen and phones), coaching line that says why the bond isn't moving, one meter with milestones, hearts drawing together, slightly easier settings
 - [ ] Draft tested on real phones (record it, then tune with `tools/analyse.js`)
 - [ ] Final
-- [ ] Cloudflare auto-deploy connected (one-time dashboard setup, see README)
+- [x] Cloudflare auto-deploy connected: https://camhack.lg689.workers.dev
 - [x] Lab page (`/lab`): one-phone diagnosis of sensing vs detector problems
 - [ ] Run Lab trials on real phones → decide: software fix (spike repair / rhythm rate) or native app / sensor

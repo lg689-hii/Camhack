@@ -7,7 +7,7 @@ Two phones, two heartbeats, one bond. CamHack 2026, theme "out of sync". See `PL
 ### Option 1: Cloudflare (normal use, nothing to run)
 
 Once it's connected (one-time setup below), the app lives at a permanent address like
-`https://heart-sync.<your-subdomain>.workers.dev`. **Every push to `main` redeploys it automatically** in about a minute.
+`https://camhack.lg689.workers.dev` (big screen: `/display`). **Every push to `main` redeploys it automatically** in about a minute.
 
 - Big screen: open `https://…workers.dev/display` on any laptop.
 - Recorded sessions: `https://…workers.dev/recordings` (download the `.jsonl` and use the tools below).
