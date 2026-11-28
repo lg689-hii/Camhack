@@ -8,8 +8,9 @@
 //   minCorr, minSwing   when one breath counts as "followed" (the green dots)
 //   autoguide=0   don't start the breathing guide by itself when both fingers are on
 //   debug=1       show the numbers (also key D)
+//   rhythm=0      hide the bottom panel that pictures rate match and phase lock (also key T)
 //
-// Keys: G guide on/off · [ ] guide slower/faster · M sound · R reset bond
+// Keys: G guide on/off · [ ] guide slower/faster · M sound · R reset bond · T rhythm panel
 //       N mark a new round in the recording · D debug · F fullscreen
 (function () {
   'use strict';
@@ -308,6 +309,119 @@
     requestAnimationFrame(animateGuide);
   })();
 
+  // ---- rhythm panel: the TEMPO half of the bond as pictures.
+  //  * beat lanes: A's and B's beats on a shared timeline (spacing = speed,
+  //    lining up = in step)
+  //  * speed ruler: both heart rates on one scale, the gap between them = R
+  //  * phase dial: A's heartbeat is one lap of the dial (A beats at the top).
+  //    Each of B's recent beats is a dot where A was in its lap at that moment.
+  //    Dots bunched together = locked in step (PLV high); spread out = drifting.
+  let showRhythm = params.get('rhythm') !== '0';
+  const COL = { A: '#ff4f81', B: '#b18cff', ok: '#4cd18a', grid: 'rgba(255,255,255,0.12)', text: 'rgba(255,255,255,0.6)' };
+  function canvasCtx(id) {
+    const c = $(id), r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, r.width, r.height);
+    return { ctx, W: r.width, H: r.height };
+  }
+  function heartDot(ctx, x, y, r, color, alpha) {
+    ctx.globalAlpha = alpha; ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill(); ctx.globalAlpha = 1;
+  }
+  function drawLanes(now) {
+    const { ctx, W, H } = canvasCtx('lanes');
+    const span = 6000, x = (t) => 28 + (W - 36) * (1 - (now - t) / span);
+    const y = { A: H * 0.28, B: H * 0.74 };
+    ctx.font = '13px system-ui'; ctx.textBaseline = 'middle';
+    for (const k of ['A', 'B']) {
+      ctx.strokeStyle = COL.grid; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(28, y[k]); ctx.lineTo(W - 8, y[k]); ctx.stroke();
+      ctx.fillStyle = COL[k]; ctx.fillText(k, 6, y[k]);
+    }
+    const A = meter.beats.A.filter((t) => t > now - span), B = meter.beats.B.filter((t) => t > now - span);
+    // beats that land together (within 80 ms): join them with a green line
+    for (const ta of A) {
+      const tb = B.find((t) => Math.abs(t - ta) < 80);
+      if (tb === undefined) continue;
+      ctx.strokeStyle = COL.ok; ctx.lineWidth = 3; ctx.globalAlpha = 0.85;
+      ctx.beginPath(); ctx.moveTo(x(ta), y.A); ctx.lineTo(x(tb), y.B); ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    for (const [k, ts] of [['A', A], ['B', B]]) {
+      for (const t of ts) {
+        const age = (now - t) / span;
+        heartDot(ctx, x(t), y[k], age < 0.05 ? 9 : 6, COL[k], 1 - 0.6 * age);
+      }
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(W - 8, 2); ctx.lineTo(W - 8, H - 2); ctx.stroke(); // "now"
+  }
+  function drawRate() {
+    const { ctx, W, H } = canvasCtx('rate');
+    const L = meter.last, fA = L.fA, fB = L.fB;
+    const lo = 50, hi = 110, x = (b) => 10 + (W - 20) * (Math.max(lo, Math.min(hi, b)) - lo) / (hi - lo);
+    const yR = H * 0.45;
+    ctx.strokeStyle = COL.grid; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(10, yR); ctx.lineTo(W - 10, yR); ctx.stroke();
+    ctx.font = '12px system-ui'; ctx.fillStyle = COL.text; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    for (const b of [60, 80, 100]) ctx.fillText(b, x(b), yR + 12);
+    if (fA === null || fB === null) { $('rateVal').textContent = '–'; return; }
+    // the gap between the two rates: green when close, fading to grey
+    const R = L.R ?? 0;
+    ctx.strokeStyle = `rgba(76,209,138,${0.25 + 0.75 * R})`; ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.moveTo(x(fA), yR); ctx.lineTo(x(fB), yR); ctx.stroke();
+    ctx.textBaseline = 'bottom'; ctx.font = 'bold 13px system-ui';
+    const close = Math.abs(x(fA) - x(fB)) < 50;
+    for (const [k, f] of [['A', fA], ['B', fB]]) {
+      heartDot(ctx, x(f), yR, 9, COL[k], 1);
+      if (close) continue;
+      ctx.fillStyle = COL[k];
+      ctx.fillText(`${k} ${Math.round(f)}`, x(f), yR - 12);
+    }
+    if (close) { ctx.fillStyle = '#fff'; ctx.fillText(`A ${Math.round(fA)} · B ${Math.round(fB)}`, (x(fA) + x(fB)) / 2, yR - 12); }
+    const gap = Math.abs(fA - fB);
+    ctx.fillStyle = COL.text; ctx.font = '13px system-ui'; ctx.textBaseline = 'bottom';
+    ctx.fillText(gap < 1 ? 'same speed' : `${Math.round(gap)} bpm apart`, W / 2, H);
+    $('rateVal').textContent = Math.round(R * 100) + '%';
+  }
+  function drawDial() {
+    const { ctx, W, H } = canvasCtx('dial');
+    const cx = W / 2, cy = H / 2 + 2, r = Math.min(W, H) / 2 - 10;
+    ctx.strokeStyle = COL.grid; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, 2 * Math.PI); ctx.stroke();
+    // A beats at the top of the dial
+    heartDot(ctx, cx, cy - r, 6, COL.A, 1);
+    ctx.font = '11px system-ui'; ctx.fillStyle = COL.A; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText('A beats', cx + 10, cy - r);
+    const B = meter.beats.B.slice(-10);
+    const pts = [];
+    for (const t of B) { const ph = Bond.phaseAt(meter.beats.A, t); if (ph !== null) pts.push(ph); }
+    pts.forEach((ph, i) => {
+      const a = ph - Math.PI / 2; // 0 = top, clockwise
+      heartDot(ctx, cx + r * Math.cos(a), cy + r * Math.sin(a), i === pts.length - 1 ? 7 : 5, COL.B, 0.35 + 0.65 * (i + 1) / pts.length);
+    });
+    const plv = meter.last.PLV;
+    if (pts.length >= 4 && plv !== null) {
+      let re = 0, im = 0;
+      for (const ph of pts) { re += Math.cos(ph - Math.PI / 2); im += Math.sin(ph - Math.PI / 2); }
+      const len = Math.hypot(re, im) / pts.length, a = Math.atan2(im, re);
+      ctx.strokeStyle = len > 0.7 ? COL.ok : 'rgba(255,255,255,0.6)'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + r * len * Math.cos(a), cy + r * len * Math.sin(a)); ctx.stroke();
+      $('phaseVal').textContent = Math.round(plv * 100) + '%';
+    } else $('phaseVal').textContent = '–';
+    ctx.textAlign = 'right'; ctx.fillStyle = COL.text; ctx.font = '11px system-ui'; ctx.textBaseline = 'bottom';
+    ctx.fillText('B\'s beats', W - 2, H);
+    ctx.fillStyle = COL.B; ctx.fillRect(W - 62, H - 9, 6, 6);
+  }
+  (function animateRhythm() {
+    const on = showRhythm && live('A') && live('B');
+    document.body.classList.toggle('rhythm', on);
+    if (on) { const now = net.serverNow(); drawLanes(now); drawRate(); drawDial(); }
+    requestAnimationFrame(animateRhythm);
+  })();
+
   // ---- sound: a soft "lub-dub" per beat, A on the left speaker, B on the right
   let ac = null, soundOn = false;
   function ensureAudio() {
@@ -365,6 +479,7 @@
     else if (k === 'r') resetRound();
     else if (k === 'n') { round++; net.send({ type: 'mark', label: `round ${round}` }); resetRound(); flash(`round ${round}`); }
     else if (k === 'd') { showDebug = !showDebug; $('debug').classList.toggle('hidden', !showDebug); $('parts').classList.toggle('hidden', !showDebug); $('hint').style.display = showDebug ? '' : 'none'; }
+    else if (k === 't') showRhythm = !showRhythm;
     else if (k === 'f') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }
     else return;
     render();

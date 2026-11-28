@@ -52,8 +52,16 @@ The phone page first shows how to hold the finger. Then it shows the live camera
 | **M** | heartbeat sound on/off (A on the left speaker, B on the right) |
 | **R** | reset the bond to 0 |
 | **N** | start a new round: resets the bond and marks the recording |
+| **T** | show/hide the rhythm panel at the bottom (beats timeline, speed ruler, phase dial) |
 | **D** | show/hide the debug numbers (hidden by default, or `?debug=1`) |
 | **F** | fullscreen |
+
+## The rhythm panel (bottom of the big screen)
+
+It pictures the **tempo** half of the bond, once both hearts are beating:
+- **Beats, last 6 seconds:** A's and B's beats on one timeline. Even spacing on both rows means a steady rate, and a green line joins two beats that land within 80 ms of each other.
+- **Same speed?** Both heart rates on one ruler. The percentage is the rate match R; the gap turns greener as they get closer.
+- **In step?** One lap of the dial is one of A's heartbeats, and A beats at the top. Each dot is one of B's last 10 beats, placed where A was in its lap at that moment. Dots bunched in one place mean the hearts are locked in step (phase lock PLV, the percentage and the arrow's length). Dots spread all round mean they're drifting.
 
 ## Tuning without editing code
 
