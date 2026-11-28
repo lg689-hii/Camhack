@@ -113,3 +113,5 @@ There are two ways to be in sync, and the bond takes whichever is stronger.
 - [ ] Draft tested on real phones (record it, then tune with `tools/analyse.js`)
 - [ ] Final
 - [ ] Cloudflare auto-deploy connected (one-time dashboard setup, see README)
+- [x] Lab page (`/lab`): one-phone diagnosis of sensing vs detector problems
+- [ ] Run Lab trials on real phones → decide: software fix (spike repair / rhythm rate) or native app / sensor

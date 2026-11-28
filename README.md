@@ -84,3 +84,13 @@ npm run replay -- recordings/<file>.jsonl --round=2 --loop # play a session back
 - `…/display?sim=1` fakes two hearts 14 bpm apart, each breathing on its own. Press **G** and they gradually follow the guide, and the bond climbs.
 - `npm run sim -- A 64` and `npm run sim -- B 78`, in two terminals, run fake phones against a real display. They follow the guide too.
 - `npm test` runs the maths tests on synthetic pulse signals and beat trains.
+
+## Lab: one-phone diagnosis (`/lab`)
+
+Open `…/lab` on a single phone. No second phone or big screen is needed.
+1. **Camera:** start it. Switch lens, try front camera + screen light, or lock exposure (where the browser allows it).
+2. **Live checks:** traffic lights for lens coverage, brightness, red/green clipping, movement and frame rate, plus a live waveform.
+3. **30 s test:** keep still. Optionally have someone count your wrist pulse for the same 30 s and enter the count.
+4. **Report:** the verdict, either **sensing problem** (the pulse isn't visible in the raw signal, so fix the light, finger or lens, or go native app / clip-on sensor) or **detector problem** (the signal is fine, so fix it in software). It also shows the same recording run through three methods: the current detector, the detector plus spike repair, and a rhythm-based rate (autocorrelation). There are plots of the signal, the spectrum and the raw channels.
+
+Each run is added to a **trials table**, so you can change one thing at a time and compare. **Download recording** saves the raw frames as JSON for offline tuning. The analysis code is in `public/lab-algos.js`, and `node test/test-lab.js` tests it.
