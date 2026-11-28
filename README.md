@@ -52,6 +52,7 @@ The phone page first shows how to hold the finger. Then it shows the live camera
 | **M** | heartbeat sound on/off (A on the left speaker, B on the right) |
 | **R** | reset the bond to 0 |
 | **N** | start a new round: resets the bond and marks the recording |
+| **E** | open the Runs panel (log of every attempt, diagnosis, export) |
 | **T** | show/hide the rhythm panel at the bottom (beats timeline, speed ruler, phase dial) |
 | **D** | show/hide the debug numbers (hidden by default, or `?debug=1`) |
 | **F** | fullscreen |
@@ -67,6 +68,24 @@ It pictures the **tempo** half of the bond, once both hearts are beating:
 
 Every bond setting can be changed in the display URL, for example
 `display?sigma=6&cFull=0.8&on=0.85`. See the top of `public/display.js` and `public/bond.js` for the full list. `?guide=6` starts with the guide on at 6 breaths/min, `?autoguide=0` stops it from starting by itself, and `?breath=0` turns off the breathing part of the bond. `?minCorr=0.4&minSwing=1.5` makes the green breath dots easier to get.
+
+## Runs: find out why people don't reach sync
+
+The big screen logs every attempt by itself. A run starts once both hearts are beating, and ends on **R**/**N**, on **End run now**, or after a heart has been gone for 20 s. Open **Runs** (top bar, "Runs & export" in the session view, or key **E**). Each run shows:
+- **What held it back:** for each second, the reason the bond wasn't in sync. The reasons are signal dropouts, still tuning in, heart rate too flat (breathing doesn't show in the heart rate), and breathing not matched (both hearts wobble, but not together). There's plain advice for the main one.
+- **The numbers behind it:** breath match C against what sync needs, how many breaths each heart followed, heart-rate wobble, the resting-rate gap, signal quality, and how long hearts lag the breath.
+- **Would other settings have reached sync?** The run's beats are replayed through the meter with looser settings (`cFull`, `on`, `minWobble`, `window`, `sigma`).
+- **Did it feel in sync?** yes / a bit / no, plus notes. Fill this in straight after each run, because it's how you check whether the meter agrees with people.
+
+Runs are kept in this browser (the last 25). Use **Download all (JSON)** to keep them, and **Summary (CSV)** for a spreadsheet with one row per run. To compare many runs:
+
+```bash
+npm run runs -- heart-sync-runs-*.json                  # table of runs, where the time went, which settings would have helped
+npm run runs -- heart-sync-runs-*.json --cFull=0.6 --on=0.8   # replay every run with your own settings
+npm run runs -- heart-sync-runs-*.json --csv > runs.csv
+```
+
+Demo runs (`?sim=1`) are marked and skipped by the script unless you add `--demo`.
 
 ## Recordings: tune on real data after the fact
 

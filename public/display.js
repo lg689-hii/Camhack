@@ -100,6 +100,7 @@
     pulse(who);
     thump(who === 'A' ? -0.7 : 0.7);
     meter.beat(who, t);
+    if (rec) rec.beat(who, t, bpm, quality);
     render();
   }
 
@@ -121,6 +122,7 @@
     // start the guide by itself once both hearts have been steady for 3 s
     if (autoGuide && !guide.on && !guideTurnedOff && both && performance.now() - bothLiveSince > 3000) setGuide(true, guide.rate);
     judgeBreaths();
+    logTick(both);
     render();
     sendCoach();
   }, 250);
@@ -146,6 +148,7 @@
       }
       lastResult[k] = r ? r.good : null;
     }
+    if (rec && (res.A || res.B)) rec.breath(evalCycle, res.A, res.B);
     if (res.A && res.B && res.A.good && res.B.good) { lastTogether++; if (soundOn) ding(); } else lastTogether = 0;
     evalCycle++;
   }
@@ -299,6 +302,7 @@
 
     $('flood').classList.toggle('on', meter.flooded);
     if (meter.flooded && !wasFlooded) chime();
+    if (rec && meter.flooded !== wasFlooded) rec.event(meter.flooded ? 'sync' : 'unsync', { bond: Math.round(meter.bond * 100) / 100 });
     wasFlooded = meter.flooded;
   }
 
@@ -311,8 +315,59 @@
     if (soundOn) ding(660);
   }
   function resetRound() {
+    endRun('reset');
     meter.reset(); wasFlooded = false; reached.clear();
     breaths.A = []; breaths.B = []; lastTogether = 0; lastResult = { A: null, B: null };
+  }
+
+  // ---- run log: every attempt is recorded on this screen, with what the
+  // meter saw each second and why it wasn't in sync (see runlog.js). Open the
+  // Runs panel (button, or key E) to add how it felt and to export.
+  const RUNS_KEY = 'heart-sync-runs', MAX_RUNS = 25;
+  let rec = null, lastSampleAt = 0, goneSince = null, wasLive = { A: false, B: false };
+  function meterSettings() { return { ...meter.opts, rate: meter.rate, on: meter.on, off: meter.off, fade: meter.fade }; }
+  function loadRuns() { try { return JSON.parse(localStorage.getItem(RUNS_KEY)) || []; } catch { return []; } }
+  function saveRuns(runs) {
+    runs = runs.slice(-MAX_RUNS);
+    for (;;) {
+      try { localStorage.setItem(RUNS_KEY, JSON.stringify(runs)); return; } catch {
+        if (runs.length <= 1) return; // storage full or blocked: still downloadable from memory this session
+        runs = runs.slice(1);
+      }
+    }
+  }
+  let sessionRuns = loadRuns();
+  function logTick(both) {
+    for (const k of ['A', 'B']) {
+      const lv = live(k);
+      if (rec && lv !== wasLive[k]) rec.event(lv ? 'found' : 'lost', { player: k });
+      wasLive[k] = lv;
+    }
+    if (!rec && both) {
+      rec = new RunLog.Recorder(meterSettings(), { url: location.search, sim, guide: guide.on ? guide.rate : 0 });
+      if (guide.on) rec.event('guide', { on: true, rate: guide.rate });
+      lastSampleAt = 0; renderRuns();
+    }
+    if (!rec) return;
+    goneSince = both ? null : (goneSince ?? performance.now());
+    if (goneSince !== null && performance.now() - goneSince > 20000) { endRun('hearts gone for 20 s'); return; }
+    if (performance.now() - lastSampleAt < 1000) return;
+    lastSampleAt = performance.now();
+    const L = meter.last, r = (x) => (x === null || x === undefined ? null : Math.round(x * 1000) / 1000);
+    rec.sample({ bond: r(meter.bond), raw: r(L.raw), tempo: r(L.tempo), breath: r(L.breath), R: r(L.R), PLV: r(L.PLV), C: r(L.C),
+      fA: r(L.fA), fB: r(L.fB), wobA: r(L.wobbleA), wobB: r(L.wobbleB), span: L.spanMs || 0,
+      liveA: live('A'), liveB: live('B'), qA: r(P.A.quality), qB: r(P.B.quality),
+      guide: guide.on ? guide.rate : 0, stage: coach().stage, flooded: meter.flooded });
+  }
+  function endRun(why) {
+    if (!rec) return;
+    const run = rec.finish(why);
+    rec = null;
+    if (run.samples.length >= 5) {
+      sessionRuns.push(run); saveRuns(sessionRuns);
+      flash(`Run saved: ${run.summary.verdict}. Press E to add notes or export.`);
+    }
+    renderRuns();
   }
 
   // ---- breathing guide: a circle that grows on "in" and shrinks on "out".
@@ -320,6 +375,7 @@
   // is what the "breath" part of the bond measures.
   function setGuide(on, rate) {
     rate = Math.max(3, Math.min(20, rate));
+    if (rec) rec.event('guide', { on, rate });
     guide = { on, rate, t0: net.serverNow() }; // the server echoes back its own t0
     net.send({ type: 'guide', on, rate });
   }
@@ -525,6 +581,71 @@
     if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {});
   }
   $('fsToggle').onclick = toggleFullscreen;
+
+  // ---- Runs panel
+  function download(name, text, type) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  function openRuns() { if (!$('runs').open) $('runs').showModal(); renderRuns(); }
+  const pctTxt = (x) => (x === null || x === undefined ? '–' : Math.round(x * 100) + '%');
+  const num = (x, d = 2) => (x === null || x === undefined ? '–' : Number(x).toFixed(d));
+  function runCard(run, i) {
+    const s = run.summary, fb = run.feedback;
+    const when = new Date(run.meta.startedAt);
+    const mins = Math.floor(s.seconds / 60) + ':' + String(s.seconds % 60).padStart(2, '0');
+    const shares = Object.entries(s.share).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1])
+      .map(([k, v]) => `<span class="share share-${k}" style="flex:${v}" title="${RunLog.LABEL[k]} ${pctTxt(v)}"></span>`).join('');
+    const legend = Object.entries(s.share).filter(([, v]) => v >= 0.05).sort((a, b) => b[1] - a[1])
+      .map(([k, v]) => `<span><i class="share-${k}"></i>${RunLog.LABEL[k]} ${pctTxt(v)}</span>`).join('');
+    const wi = (run.whatIf || []).map((w) => `<tr${w.inSyncSeconds > 0 ? ' class="reach"' : ''}><td>${esc(w.name)}</td><td>${pctTxt(w.maxBond)}</td><td>${w.inSyncSeconds} s</td></tr>`).join('');
+    const felt = ['yes', 'a bit', 'no'].map((v) => `<button type="button" data-run="${i}" data-felt="${v}" aria-pressed="${fb.feltInSync === v}">${v}</button>`).join('');
+    return `<article class="run">
+      <header><b>${when.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</b>
+        <span>${mins} · peak ${pctTxt(s.maxBond)} · ${s.inSyncSeconds ? s.inSyncSeconds + ' s in sync' : 'never in sync'}${run.meta.sim ? ' · demo' : ''}</span>
+        <span class="verdict v-${s.main}">${esc(s.verdict)}</span></header>
+      <p class="advice">${esc(s.advice)}</p>
+      <div class="shares">${shares}</div><div class="legend">${legend}</div>
+      <dl class="stats">
+        <div><dt>Breath match C</dt><dd>${num(s.C.median)} <small>median · best ${num(s.C.p90)} · needs ${num(s.C.needed)}</small></dd></div>
+        <div><dt>Breaths followed</dt><dd>A ${pctTxt(s.breathHits.A)} · B ${pctTxt(s.breathHits.B)} <small>both ${pctTxt(s.breathHits.both)} of ${s.breathHits.breaths}</small></dd></div>
+        <div><dt>Heart-rate wobble</dt><dd>A ${num(s.wobble.A, 1)} · B ${num(s.wobble.B, 1)} <small>bpm · needs ${num(s.wobble.needed, 1)}</small></dd></div>
+        <div><dt>Resting rates</dt><dd>${num(s.rateGapMedian, 0)} bpm apart <small>in step ${num(s.PLVmedian)}</small></dd></div>
+        <div><dt>Signal</dt><dd>quality A ${num(s.beatQuality.A)} · B ${num(s.beatQuality.B)} <small>${s.dropouts} dropouts</small></dd></div>
+        <div><dt>Heart lag after breath</dt><dd>${s.breathLagMedianMs ?? '–'} ms <small>guide ${s.guideRates.join(', ') || 'off'}/min</small></dd></div>
+      </dl>
+      <details><summary>Would other settings have reached sync?</summary><table class="whatif"><tr><th>Setting</th><th>Peak</th><th>In sync</th></tr>${wi}</table></details>
+      <div class="feedback"><span>Did it feel in sync?</span>${felt}
+        <textarea data-run="${i}" rows="2" placeholder="Notes: who, posture, what you tried, what it felt like">${esc(fb.notes || '')}</textarea></div>
+      <button type="button" class="link" data-dl="${i}">Download this run (JSON)</button>
+    </article>`;
+  }
+  function renderRuns() {
+    const list = $('runList');
+    if (!list) return;
+    $('runNow').textContent = rec ? `Recording a run now (${rec.run.samples.length} s).` : 'A run starts by itself once both hearts are beating.';
+    $('runEnd').disabled = !rec;
+    if (!$('runs').open) return;
+    list.innerHTML = sessionRuns.length ? sessionRuns.map(runCard).reverse().join('') : '<p class="empty">No finished runs yet.</p>';
+  }
+  setInterval(() => { if ($('runs').open) { $('runNow').textContent = rec ? `Recording a run now (${rec.run.samples.length} s).` : 'A run starts by itself once both hearts are beating.'; $('runEnd').disabled = !rec; } }, 1000);
+  $('runsOpen').onclick = openRuns;
+  $('runsOpen2').onclick = openRuns;
+  $('runEnd').onclick = () => { endRun('ended by hand'); };
+  $('runJson').onclick = () => download(`heart-sync-runs-${new Date().toISOString().slice(0, 16).replace(/:/g, '')}.json`, JSON.stringify(sessionRuns, null, 1), 'application/json');
+  $('runCsv').onclick = () => download(`heart-sync-runs-${new Date().toISOString().slice(0, 16).replace(/:/g, '')}.csv`, RunLog.toCSV(sessionRuns), 'text/csv');
+  $('runClear').onclick = () => { if (confirm('Delete all saved runs on this screen? Download them first if you need them.')) { sessionRuns = []; saveRuns([]); renderRuns(); } };
+  $('runList').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.felt) { const r = sessionRuns[b.dataset.run]; r.feedback.feltInSync = r.feedback.feltInSync === b.dataset.felt ? null : b.dataset.felt; saveRuns(sessionRuns); renderRuns(); }
+    if (b.dataset.dl) { const r = sessionRuns[b.dataset.dl]; download(`heart-sync-run-${r.id}.json`, JSON.stringify(r, null, 1), 'application/json'); }
+  });
+  $('runList').addEventListener('input', (e) => {
+    if (e.target.tagName !== 'TEXTAREA') return;
+    sessionRuns[e.target.dataset.run].feedback.notes = e.target.value; saveRuns(sessionRuns);
+  });
   $('immersiveExit').onclick = () => {
     leftImmersive = true;
     if (document.fullscreenElement) document.exitFullscreen();
@@ -549,6 +670,7 @@
     else if (k === ']') setGuide(true, guide.rate + 1);
     else if (k === 'm') toggleSound();
     else if (k === 'r') resetRound();
+    else if (k === 'e') openRuns();
     else if (k === 'n') { round++; net.send({ type: 'mark', label: `round ${round}` }); resetRound(); flash(`round ${round}`); }
     else if (k === 'd') { showDebug = !showDebug; $('debug').classList.toggle('hidden', !showDebug); $('parts').classList.toggle('hidden', !showDebug); $('hint').style.display = showDebug ? '' : 'none'; }
     else if (k === 't') showRhythm = !showRhythm;

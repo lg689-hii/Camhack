@@ -133,6 +133,44 @@
 .practice-tools button { background:none; border:0; padding:12px 0; font-size:14px; }
 .practice-tools button::after { content:'Off'; margin-left:7px; color:var(--muted); font-size:12px; }
 .practice-tools [aria-pressed=true]::after { content:'On'; color:var(--accent); font-weight:700; }
+.practice-tools .plain-tool { margin-left:auto; text-decoration:underline; text-underline-offset:4px; }
+.practice-tools .plain-tool::after { content:none; }
+
+/* runs: log and export */
+dialog.runs { width:min(820px,94vw); }
+.runs-intro { max-width:none !important; font-size:14px !important; }
+.runs code { font-size:12px; background:var(--card); padding:1px 5px; border-radius:4px; }
+.runs-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:12px 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line); position:sticky; top:-30px; background:var(--paper); z-index:1; }
+.runs-bar span { flex:1 1 200px; font-size:13px; color:var(--muted); }
+.runs-bar button { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:8px 12px; min-height:40px; font-size:13px; }
+.runs-bar button:disabled { opacity:.45; cursor:default; }
+.runs-bar .danger { color:#9a3b2c; }
+.runs .empty { color:var(--muted); }
+.run { border-bottom:1px solid var(--line); padding:18px 0; display:grid; gap:10px; }
+.run header { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 14px; }
+.run header b { font:20px var(--serif); }
+.run header span { font-size:13px; color:var(--muted); }
+.run .verdict { margin-left:auto; color:var(--ink) !important; font-weight:600; padding:3px 10px; border-radius:20px; background:var(--card); }
+.verdict.v-ok { background:#d3e7c9; }
+.run .advice { margin:0; max-width:none; font-size:14px; line-height:1.5; color:var(--ink); }
+.shares { display:flex; height:8px; border-radius:6px; overflow:hidden; background:var(--card); }
+.legend { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; color:var(--muted); }
+.legend i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; vertical-align:-1px; }
+.share-ok { background:#6fae73; } .share-lowC { background:#d08a4a; } .share-flat { background:#c9b24a; }
+.share-signal { background:#a8584a; } .share-warming { background:#b9c1b6; }
+.stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:10px 20px; margin:4px 0; }
+.stats dt { font-size:12px; color:var(--muted); } .stats dd { margin:2px 0 0; font-size:15px; font-variant-numeric:tabular-nums; }
+.stats small { display:block; font-size:12px; color:var(--muted); }
+.run details summary { font-size:13px; cursor:pointer; padding:4px 0; }
+.whatif { border-collapse:collapse; font-size:13px; margin-top:6px; font-variant-numeric:tabular-nums; }
+.whatif th,.whatif td { text-align:left; padding:4px 18px 4px 0; border-bottom:1px solid var(--line); }
+.whatif tr.reach td { color:var(--accent); font-weight:600; }
+.feedback { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:13px; }
+.feedback span { margin-right:4px; }
+.feedback button { background:transparent; border:1px solid var(--line); border-radius:6px; padding:6px 12px; min-height:36px; }
+.feedback button[aria-pressed=true] { background:var(--ink); color:var(--paper); }
+.feedback textarea { flex:1 1 100%; font:inherit; font-size:14px; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:white; color:#27392f; resize:vertical; }
+.run .link { justify-self:start; background:none; border:0; padding:6px 0; font-size:13px; text-decoration:underline; text-underline-offset:4px; }
 
 #rhythm { display:none; }
 body.rhythm #rhythm { display:grid; grid-template-columns:2fr 1.3fr 1fr; gap:24px; background:#243129; color:white; padding:20px; margin-bottom:22px; border-radius:6px; }
@@ -210,3 +248,4 @@ body.immersive.rhythm .stage { max-width:calc((100dvh - 400px) / .62); }
   .heart.idle { animation:none; } .heart.beat,.handset #heart.beat,.handset #lens.beat { transform:none; }
   .heart-slot,.heart,#flood { transition:none; } #breathring { transform:none !important; }
 }
+.immersive dialog { --paper:#f5f3eb; --ink:#27392f; --muted:#57665b; --line:#c8cdc0; --accent:#365442; --card:#eceee4; }

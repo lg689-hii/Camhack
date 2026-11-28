@@ -9,7 +9,7 @@
 <body class="studio">
 <header class="topbar">
   <a class="brand" href="/display">Heart Sync</a>
-  <nav aria-label="Practice tools"><button id="appearanceOpen" type="button">Appearance</button><a href="/lab">Pulse lab</a></nav>
+  <nav aria-label="Practice tools"><button id="runsOpen" type="button">Runs</button><button id="appearanceOpen" type="button">Appearance</button><a href="/lab">Pulse lab</a></nav>
 </header>
 <main class="studio-main">
   <section class="practice" aria-labelledby="sessionTitle">
@@ -64,8 +64,16 @@
     </div>
   </section>
   <section class="practice-tools" aria-label="Practice controls">
-    <button id="guideToggle">Breathing guide</button><button id="soundToggle">Heartbeat sound</button><button id="rhythmToggle">Rhythm details</button>
+    <button id="guideToggle">Breathing guide</button><button id="soundToggle">Heartbeat sound</button><button id="rhythmToggle">Rhythm details</button><button id="runsOpen2" class="plain-tool" type="button">Runs &amp; export</button>
   </section>
+  <dialog id="runs" class="runs" aria-labelledby="runsTitle">
+    <form method="dialog"><button aria-label="Close" class="close">×</button></form>
+    <h2 id="runsTitle">Runs</h2>
+    <p class="runs-intro">Every attempt is recorded on this screen: what the bond meter saw each second, every beat, and whether each heart followed each breath. Each run says what held it back and replays the beats with other settings. Add how it felt, then export to compare runs (<code>npm run runs -- file.json</code>).</p>
+    <div class="runs-bar"><span id="runNow" role="status"></span>
+      <button id="runEnd" type="button">End run now</button><button id="runJson" type="button">Download all (JSON)</button><button id="runCsv" type="button">Summary (CSV)</button><button id="runClear" type="button" class="danger">Clear</button></div>
+    <div id="runList"></div>
+  </dialog>
   <dialog id="appearance" aria-labelledby="appearanceTitle">
     <form method="dialog"><button aria-label="Close" class="close">×</button></form>
     <h2 id="appearanceTitle">Heart appearance</h2>
@@ -99,9 +107,10 @@
   </div>
 </div>
 </main>
-<div id="hint" style="display:none">G breathing guide · [ ] slower/faster · M sound · R reset · N mark round · T rhythm panel · D debug · F fullscreen</div>
+<div id="hint" style="display:none">G breathing guide · [ ] slower/faster · M sound · E runs · R reset · N mark round · T rhythm panel · D debug · F fullscreen</div>
 <script src="vendor/qrcode.js"></script>
 <script src="bond.js"></script>
+<script src="runlog.js"></script>
 <script src="net.js"></script>
 <script src="appearance.js"></script>
 <script src="display.js"></script>
