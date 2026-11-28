@@ -60,11 +60,16 @@
             <a class="join" href="phone?p=B"><div class="qr" id="qrB" role="img" aria-label="QR code to join as heart B"></div><span>Scan to join as B</span></a>
           </div>
         </div>
+        <div class="waves" id="wavesBox">
+          <div class="waves-head"><span>Your heart-rate waves</span><b id="wavesVal"></b></div>
+          <canvas id="waves" aria-label="Both heart rates over the last 30 seconds"></canvas>
+          <p class="waves-cap">Each line is one heart speeding up and slowing down around its own pace. Shaded = breathe in. When the peaks rise and fall together, you're in sync, even at different bpm.</p>
+        </div>
       </div>
     </div>
   </section>
   <section class="practice-tools" aria-label="Practice controls">
-    <button id="guideToggle">Breathing guide</button><button id="soundToggle">Heartbeat sound</button><button id="rhythmToggle">Rhythm details</button><button id="runsOpen2" class="plain-tool" type="button">Runs &amp; export</button>
+    <button id="guideToggle">Breathing guide</button><button id="soundToggle">Heartbeat sound</button><button id="rhythmToggle">Rhythm details</button><button id="runsOpen2" class="plain-tool" type="button">Runs &amp; export</button><button id="appearanceOpen2" class="plain-tool next" type="button">Appearance</button>
   </section>
   <dialog id="runs" class="runs" aria-labelledby="runsTitle">
     <form method="dialog"><button aria-label="Close" class="close">×</button></form>

@@ -6,7 +6,7 @@
 //   node tools/analyse.js recordings/<file>.jsonl --every=2      print a line every 2 s (default 5)
 //   node tools/analyse.js recordings/<file>.jsonl --round=2      only round 2 (rounds are marked with N on the display)
 //
-// Settings: sigma, wR, wP, cFull, minWobble, window (s), breath=0, rate, on, off, fade (see public/bond.js)
+// Settings: sigma, wR, wP, cFull, minWobble, window (s), maxLag (s), breath=0, rate, on, off, fade (see public/bond.js)
 const fs = require('fs');
 const { BondMeter } = require('../public/bond.js');
 const { PPGDetector } = require('../public/ppg.js');
@@ -20,6 +20,7 @@ for (const a of args) if (a.startsWith('--')) { const [k, v] = a.slice(2).split(
 const opts = {};
 for (const k of ['sigma', 'wR', 'wP', 'cFull', 'minWobble', 'rate', 'on', 'off', 'fade']) if (k in flags) opts[k] = Number(flags[k]);
 if ('window' in flags) opts.windowMs = Number(flags.window) * 1000;
+if ('maxLag' in flags) opts.maxLagMs = Number(flags.maxLag) * 1000;   // --maxLag=0: compare the waves at the same moment only
 if (flags.breath === '0') opts.useBreath = false;
 const every = Number(flags.every || 5) * 1000;
 

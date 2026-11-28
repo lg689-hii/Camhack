@@ -24,6 +24,7 @@
     if (params.has(k)) opts[k] = Number(params.get(k));
   }
   if (params.has('window')) opts.windowMs = Number(params.get('window')) * 1000;
+  if (params.has('maxLag')) opts.maxLagMs = Number(params.get('maxLag')) * 1000;
   if (params.get('breath') === '0') opts.useBreath = false;
   const meter = new Bond.BondMeter(opts);
 
@@ -537,6 +538,69 @@
     const word = plv === null ? 'Finding the rhythm…' : plv >= 0.7 ? 'In step' : plv >= 0.4 ? 'Settling in' : 'Drifting';
     $('phaseVal').textContent = plv === null ? word : `${word} · ${Math.round(plv * 100)}%`;
   }
+  // ---- heart-rate waves: both heart rates over the last 30 s, each around its
+  // own pace and on its own scale, so "same rhythm at different bpm" is visible.
+  // Shaded bands = in-breaths of the guide.
+  function drawWaves(now) {
+    const { ctx, W, H } = canvasCtx('waves');
+    const span = 30000, x0 = now - span, padR = 54;
+    const X = (t) => (W - padR) * (t - x0) / span;
+    if (guide.on) {
+      ctx.fillStyle = 'rgba(239,236,225,0.06)';
+      let from = null; // one band per in-breath
+      for (let t = x0; t <= now + 250; t += 250) {
+        const inh = t <= now && breathPhase(guide, t).inhale;
+        if (inh && from === null) from = t;
+        if (!inh && from !== null) { ctx.fillRect(X(from), 0, X(Math.min(t, now)) - X(from), H); from = null; }
+      }
+    }
+    ctx.strokeStyle = COL.grid; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W - padR, H / 2); ctx.stroke();
+    ctx.font = '12px system-ui'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    const labels = [];
+    for (const k of ['A', 'B']) {
+      const s = Bond.hrSeries(meter.beats[k]).filter((p) => p.t > x0 - 2000);
+      if (s.length < 4) continue;
+      const ts = [], ys = [];
+      for (let t = Math.max(x0, s[0].t), j = 0; t <= s[s.length - 1].t; t += 250) {
+        while (j < s.length - 2 && s[j + 1].t <= t) j++;
+        const a = s[j], b = s[j + 1];
+        ts.push(t); ys.push(a.hr + (b.hr - a.hr) * ((t - a.t) / (b.t - a.t)));
+      }
+      if (ys.length < 8) continue;
+      const mean = ys.reduce((p, q) => p + q, 0) / ys.length;
+      // remove each person's own pace and slow drift (as the score does), keep the waves
+      const n = ys.length; let sx = 0, sy = 0, sxx = 0, sxy = 0;
+      for (let i = 0; i < n; i++) { sx += i; sy += ys[i]; sxx += i * i; sxy += i * ys[i]; }
+      const kk = (n * sxy - sx * sy) / (n * sxx - sx * sx || 1), c = (sy - kk * sx) / n;
+      const d = ys.map((y, i) => y - (kk * i + c));
+      const sd = Math.sqrt(d.reduce((p, q) => p + q * q, 0) / n);
+      const scale = (H * 0.2) / Math.max(sd, 1); // a flat curve stays flat
+      ctx.strokeStyle = COL[k]; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.globalAlpha = 0.95;
+      ctx.beginPath();
+      d.forEach((v, i) => { const x = X(ts[i]), y = Math.max(4, Math.min(H - 4, H / 2 - v * scale)); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+      ctx.stroke(); ctx.globalAlpha = 1;
+      labels.push([k, Math.round(P[k].bpm || mean), Math.max(10, Math.min(H - 10, H / 2 - d[n - 1] * scale))]);
+    }
+    if (labels.length === 2 && Math.abs(labels[0][2] - labels[1][2]) < 18) { // keep the two labels apart, same order
+      const mid = (labels[0][2] + labels[1][2]) / 2, up = labels[0][2] <= labels[1][2] ? 0 : 1;
+      labels[up][2] = Math.max(8, mid - 9); labels[1 - up][2] = labels[up][2] + 18;
+    }
+    for (const [k, bpm, y] of labels) { ctx.fillStyle = COL[k]; ctx.fillText(`${k} · ${bpm}`, W - padR + 8, y); }
+    const L = meter.last;
+    const word = L.C === null || L.C === undefined
+      ? (L.wobbleA !== null && L.wobbleA !== undefined && (L.wobbleA < meter.opts.minWobble || L.wobbleB < meter.opts.minWobble) ? 'waves too flat: breathe slower and deeper' : 'tuning in…')
+      : L.C >= 0.6 ? 'moving together' : L.C >= 0.3 ? 'coming together' : 'not together yet';
+    $('wavesVal').textContent = word;
+    $('wavesVal').classList.toggle('together', L.C >= 0.6);
+  }
+  (function animateWaves() {
+    const on = live('A') && live('B');
+    document.body.classList.toggle('waving', on);
+    if (on) drawWaves(net.serverNow());
+    requestAnimationFrame(animateWaves);
+  })();
+
   (function animateRhythm() {
     const on = showRhythm && live('A') && live('B');
     document.body.classList.toggle('rhythm', on);
@@ -603,7 +667,7 @@
   }
   $('guideToggle').addEventListener('click', toggleGuide);
   $('soundToggle').addEventListener('click', toggleSound);
-  $('appearanceOpen').onclick = () => $('appearance').showModal();
+  $('appearanceOpen').onclick = $('appearanceOpen2').onclick = () => $('appearance').showModal();
   function toggleFullscreen() {
     if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {});
   }

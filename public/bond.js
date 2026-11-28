@@ -14,7 +14,9 @@
 //     every in-breath and down on every out-breath (respiratory sinus
 //     arrhythmia), so two people breathing together get matching wobbles in
 //     heart rate even if their resting rates are 10 bpm apart.
-//       C      = correlation of the two heart-rate curves over the last ~30 s
+//       C      = correlation of the two heart-rate curves over the last ~30 s,
+//                at the best offset within ±maxLagMs (each heart reacts to the
+//                breath with its own delay, so "parallel" waves may be shifted)
 //       breath = clamp(C / cFull, 0, 1)        cFull: the correlation that counts as perfect
 //
 //   raw = max(tempo, breath)
@@ -29,6 +31,7 @@
     minOverlapMs: 10000, // breath: need at least this much shared history
     minWobble: 0.7,  // breath: each heart rate must wobble at least this much (bpm, std)
     cFull: 0.8,      // breath: correlation that counts as 100%
+    maxLagMs: 2000,  // breath: the waves may be offset by up to this much (each heart lags its breath differently)
     useBreath: true,
     settle: 0,       // 0..1: eases the phase lock towards 1 (set by display.js over time)
   };
@@ -146,7 +149,23 @@
     const wobbleA = Math.sqrt(saa / da.length), wobbleB = Math.sqrt(sbb / db.length);
     // a flat heart-rate curve has no shape to match: don't award (or deny) anything
     if (wobbleA < o.minWobble || wobbleB < o.minWobble) return { C: null, wobbleA, wobbleB, spanMs: span };
-    return { C: sab / Math.sqrt(saa * sbb), wobbleA, wobbleB, spanMs: span };
+    // same rhythm, maybe shifted: try offsets up to ±maxLagMs and keep the best.
+    // The shift is capped at 15% of a breath (1.5 s at 6 breaths/min), so it can only line up waves
+    // that are already nearly together (half a breath would turn opposite into same).
+    const cross = (d) => { let n = 0; for (let i = 1; i < d.length; i++) if ((d[i - 1] < 0) !== (d[i] < 0)) n++; return n; };
+    const breathMs = (2 * span) / Math.max(2, cross(da), cross(db)); // shorter of the two wave lengths
+    const K = Math.round(Math.min(o.maxLagMs || 0, 0.15 * breathMs) / step);
+    let best = sab / Math.sqrt(saa * sbb), lag = 0;
+    for (let k = -K; k <= K; k++) {
+      if (k === 0) continue;
+      let xa = 0, xb = 0, xab = 0;
+      for (let i = Math.max(0, -k); i < da.length && i + k < db.length; i++) {
+        xa += da[i] * da[i]; xb += db[i + k] * db[i + k]; xab += da[i] * db[i + k];
+      }
+      const c = xa && xb ? xab / Math.sqrt(xa * xb) : 0;
+      if (c > best) { best = c; lag = k * step; }
+    }
+    return { C: best, lagMs: lag, wobbleA, wobbleB, spanMs: span };  // lagMs > 0: B's wave comes later
   }
 
   function computeBond(beatsA, beatsB, opts = {}) {
@@ -161,7 +180,7 @@
     out.tempo = out.PLV === null ? o.wR * out.R : o.wR * out.R + o.wP * out.PLV;
     if (o.useBreath) {
       const coh = hrCoherence(beatsA, beatsB, o);
-      if (coh) { out.spanMs = coh.spanMs; out.wobbleA = coh.wobbleA; out.wobbleB = coh.wobbleB; }
+      if (coh) { out.spanMs = coh.spanMs; out.wobbleA = coh.wobbleA; out.wobbleB = coh.wobbleB; out.lagMs = coh.lagMs ?? null; }
       if (coh && coh.C !== null) {
         out.C = coh.C;
         out.breath = Math.max(0, Math.min(1, coh.C / o.cFull));

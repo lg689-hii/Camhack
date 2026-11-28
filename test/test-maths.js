@@ -173,6 +173,14 @@ function breathing(base, amp, periodS, phase0, seconds, jitter = 15) {
   check('breathing together, rates 12 bpm apart: bond high', r.raw > 0.85 && r.C > 0.8, `raw=${r.raw.toFixed(2)} tempo=${r.tempo.toFixed(2)} C=${r.C?.toFixed(2)}`);
 }
 {
+  // same breathing, but B's heart reacts 1.2 s later than A's (a 10 s breath):
+  // parallel waves, just shifted. The offset search should still credit it.
+  const A = breathing(66, 4, 10, 0, 45), B = breathing(78, 4, 10, -2 * Math.PI * 1.2 / 10, 45);
+  const r = computeBond(A, B), r0 = computeBond(A, B, { maxLagMs: 0 });
+  check('breathing together, B\'s heart 1.2 s later: still counts', r.C > 0.9 && r.C > r0.C + 0.1 && Math.abs(r.lagMs - 1200) <= 250,
+    `C=${r.C?.toFixed(2)} (no offset: ${r0.C?.toFixed(2)}) lag=${r.lagMs} ms`);
+}
+{
   const A = breathing(70, 5, 10, 0, 45), B = breathing(70, 5, 10, Math.PI, 45);
   const r = computeBond(A, B);
   check('breathing in opposite phase: breath term zero', r.C < -0.5 && r.breath === 0, `C=${r.C?.toFixed(2)} breath=${r.breath}`);
