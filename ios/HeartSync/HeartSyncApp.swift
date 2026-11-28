@@ -9,7 +9,9 @@
 //    camera stops re-adjusting (those adjustments show up as steps in the
 //    signal). The web page gets each frame's average colour and does all
 //    the pulse maths exactly as before (public/ppg.js).
-//  - a soft "lub-dub" vibration for every heartbeat of the OTHER player.
+//  - a soft "lub-dub" vibration for every heartbeat of the OTHER player
+//    (the page also plays it as a sound; the app lets that sound play even
+//    with the silent switch on).
 //
 // Bridge (web page <-> app):
 //   page -> app: window.webkit.messageHandlers.heartsync.postMessage(
@@ -49,7 +51,13 @@ struct ContentView: View {
             .ignoresSafeArea()                      // the page handles the notch and home bar itself
             .background(Color(uiColor: night))
             .preferredColorScheme(chrome.dark ? .dark : .light)
-            .onAppear { UIApplication.shared.isIdleTimerDisabled = true }   // keep the screen on
+            .onAppear {
+                UIApplication.shared.isIdleTimerDisabled = true                // keep the screen on
+                // the partner's heartbeat sound plays even with the silent switch on,
+                // and mixes with other audio instead of stopping it
+                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
+                try? AVAudioSession.sharedInstance().setActive(true)
+            }
             .onChange(of: scenePhase) { phase in
                 if phase != .active { PulseCamera.shared.stop() }          // iOS stops the camera anyway
             }

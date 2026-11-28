@@ -55,7 +55,52 @@
   let nativeStatus = null;        // {lens, fps, exposure, iso, shutterMs, torch, lenses}
   let nativeLens = store.get('nativeLens') || 'wide';
   let lastPreview = 0;
-  const haptics = store.get('haptics') !== false; // feel the partner's heartbeat (app only)
+  let haptics = store.get('haptics') !== false; // feel the partner's heartbeat (app only)
+
+  // ---- sound: the partner's heartbeat as a soft "lub-dub", and a chime when
+  // the pair reaches sync. Browsers only allow sound after a tap, so the
+  // audio is switched on by the Start button (or any tap).
+  let soundOn = store.get('sound') !== false;
+  let ac = null;
+  function ensureAudio() {
+    try {
+      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === 'suspended') ac.resume();
+      // newer iPhones: play even when the ring/silent switch is on silent
+      if (navigator.audioSession) navigator.audioSession.type = 'playback';
+    } catch (e) {}
+  }
+  document.addEventListener('pointerdown', ensureAudio, { once: true });
+  function thump() {
+    if (!soundOn || !ac) return;
+    const t = ac.currentTime;
+    for (const [dt, vol] of [[0, 0.9], [0.17, 0.5]]) {               // lub, then a softer dub
+      // pitched higher than the big screen's: phone speakers can't play 80 Hz
+      for (const [freq, type, v] of [[130, 'sine', 0.7], [260, 'triangle', 0.35]]) {
+        const o = ac.createOscillator(), g = ac.createGain();
+        o.type = type;
+        o.frequency.setValueAtTime(freq * 1.5, t + dt);
+        o.frequency.exponentialRampToValueAtTime(freq, t + dt + 0.07);
+        g.gain.setValueAtTime(0.0001, t + dt);
+        g.gain.exponentialRampToValueAtTime(vol * v, t + dt + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.22);
+        o.connect(g); g.connect(ac.destination); o.start(t + dt); o.stop(t + dt + 0.25);
+      }
+    }
+  }
+  function chime() {
+    if (!soundOn || !ac) return;
+    const t = ac.currentTime;
+    [261.6, 329.6, 392.0, 523.3].forEach((freq, i) => {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'sine'; o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.15, t + 0.4 + i * 0.15);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 4);
+      o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 4.1);
+    });
+  }
+  let wasSynced = false;
 
   const net = Net(() => ({ type: 'hello', role: 'phone', player }), onMessage, () => render());
 
@@ -63,8 +108,17 @@
     if (m.type === 'guide') guide = m;
     if (m.type === 'coach') { coach = m; coachAt = performance.now(); renderCoach(); }
     if (m.type === 'replaced') { replaced = true; render(); }
-    // the other player's heartbeat: a soft "lub-dub" vibration (iPhone app only)
-    if (m.type === 'partnerBeat' && nativeApp && haptics && stream && finger) toApp({ cmd: 'haptic' });
+    // the other player's heartbeat: heard as a soft "lub-dub", and felt as a
+    // vibration in the iPhone app (only while our own finger is on)
+    if (m.type === 'partnerBeat' && stream && finger) {
+      thump();
+      if (nativeApp && haptics) toApp({ cmd: 'haptic' });
+    }
+    // reaching sync: the chime (once)
+    if (m.type === 'coach') {
+      if (m.flooded && !wasSynced) chime();
+      wasSynced = !!m.flooded;
+    }
   }
 
   function setPlayer(p) {
@@ -198,7 +252,19 @@
     document.body.classList.add('screenlight');
     $('screenlight').textContent = 'Back to rear camera + torch';
   }
-  $('start').onclick = () => { showMeasuring(); startCamera(); };
+  $('start').onclick = () => { ensureAudio(); showMeasuring(); startCamera(); };
+
+  // settings: sound / vibration switches
+  function renderSoundButtons() {
+    $('soundToggle').textContent = `Partner's heartbeat sound: ${soundOn ? 'on' : 'off'}`;
+    $('soundToggle').setAttribute('aria-pressed', String(soundOn));
+    $('hapticToggle').textContent = `Partner's heartbeat vibration: ${haptics ? 'on' : 'off'}`;
+    $('hapticToggle').setAttribute('aria-pressed', String(haptics));
+    $('hapticToggle').style.display = nativeApp ? '' : 'none'; // vibration needs the iPhone app
+  }
+  $('soundToggle').onclick = () => { soundOn = !soundOn; store.set('sound', soundOn); ensureAudio(); if (soundOn) thump(); renderSoundButtons(); };
+  $('hapticToggle').onclick = () => { haptics = !haptics; store.set('haptics', haptics); if (haptics) toApp({ cmd: 'haptic' }); renderSoundButtons(); };
+  renderSoundButtons();
   $('camswitch').style.display = 'none';
   $('camswitch').onclick = () => {
     if (nativeApp && !useScreenLight) {
