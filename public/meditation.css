@@ -290,12 +290,14 @@ button,a,summary { touch-action:manipulation; }
 .handset button.big { width:100%; max-width:440px; min-height:56px; border:0; border-radius:16px; background:var(--ink); color:var(--paper); font-size:17px; font-weight:600; letter-spacing:.01em; box-shadow:0 8px 24px #27392f2e; }
 
 /* first screen: how to hold the finger */
-.handset #howto { width:100%; text-align:left; display:flex; flex-direction:column; gap:14px; padding-top:4px; }
-.handset #howto svg { display:block; width:150px; height:auto; margin:0 auto 6px; }
-.handset #howto h1 { margin:0; font:400 36px/1.05 var(--serif); letter-spacing:-.045em; }
-.handset #howto ol { list-style:none; margin:0; padding:0; display:grid; gap:12px; counter-reset:step; }
-.handset #howto li { counter-increment:step; display:grid; grid-template-columns:30px 1fr; gap:12px; align-items:start; font-size:16px; line-height:1.45; }
-.handset #howto li::before { content:counter(step); width:28px; height:28px; border-radius:50%; background:var(--card); border:1px solid var(--line); display:grid; place-items:center; font-size:13px; font-weight:600; }
+.handset #howto { width:100%; text-align:center; align-items:center; display:flex; flex-direction:column; gap:14px; padding-top:4px; }
+.pulse-orbit { position:relative; display:grid; place-items:center; width:clamp(115px,24svh,218px); aspect-ratio:1; border:1px dashed var(--line); border-radius:50%; background:radial-gradient(circle,#be873c24,transparent 70%); }
+.pulse-orbit::before { content:''; position:absolute; inset:8%; border:1px solid var(--line); border-radius:50%; }
+.pulse-orbit .heart-art { width:80%; height:80%; }
+.handset #howto h1 { margin:0; font:400 clamp(36px,10vw,50px)/1.06 var(--serif); letter-spacing:-.045em; }
+.handset #howto p { margin:0; font-size:16px; line-height:1.45; max-width:32ch; }
+.handset #howto p + p { color:var(--muted); font-size:14px; }
+.handset #start { border-radius:32px; background:#edbd87; color:#30251d; box-shadow:none; }
 .handset #howto b { color:var(--accent); font-weight:650; }
 
 /* live camera in a circle, with a progress ring */
@@ -468,13 +470,13 @@ dialog { border-radius:18px; }
 
 /* ---------- phone title page + QR scanner ---------- */
 .handset #welcome { display:none; }
-.handset.welcoming { background:var(--night); color:var(--moon); }
+.handset.welcoming { overflow:auto; background:var(--night); color:var(--moon); }
 .handset.welcoming .appbar,.handset.welcoming .screen,.handset.welcoming .actionbar { display:none; }
 .handset.welcoming #welcome { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; min-height:100dvh; text-align:center; position:relative; isolation:isolate; overflow:hidden;
   padding:calc(28px + var(--st)) max(24px,env(safe-area-inset-right)) calc(24px + var(--sb)) max(24px,env(safe-area-inset-left)); }
 .handset #welcome::before { content:''; position:absolute; left:50%; top:30%; width:150vw; aspect-ratio:1; z-index:-1; border-radius:50%; pointer-events:none;
   background:radial-gradient(circle, #efad6724, transparent 62%); transform:translate(-50%,-50%) scale(.8); animation:welcome-breathe 10s ease-in-out infinite; }
-.welcome-mark { width:min(52vw,220px); height:auto; margin-bottom:10px; }
+.handset .welcome-mark { width:clamp(72px,14svh,144px); height:auto; }
 .handset .welcome-brand { font:italic 20px var(--serif); letter-spacing:-.04em; color:var(--mist); }
 .handset #welcome h1 { margin:0; font:400 clamp(40px,12vw,58px)/.98 var(--serif); letter-spacing:-.055em; }
 .handset #welcome h1 em { display:block; color:#f3c58f; }
@@ -502,10 +504,15 @@ dialog { border-radius:18px; }
 #scanner .secondary { max-width:400px; background:#ffffff1f; border-color:#ffffff33; color:#fff; }
 @media (prefers-reduced-motion:reduce) { .handset #welcome::before { animation:none; } }
 
-/* the big-screen page opened on a phone: scan the real big screen instead of showing codes */
+/* On a phone the heart links can join directly, with the scanner also available. */
+.mobile-join { display:none; }
 .welcome-scan { display:none; }
 @media (max-width:700px) and (pointer:coarse) {
-  .welcome-pair { display:none; }
+  .welcome-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; }
+  .welcome-pair .qr,.welcome-pair .welcome-joined,.welcome-pair .welcome-cta { display:none; }
+  .welcome-person:not(.joined) .welcome-state { display:none; }
+  .welcome-person:not(.joined) .mobile-join { display:block; }
+  .welcome-person .welcome-heart { width:clamp(76px,16svh,135px); opacity:1; filter:none; }
   #welcome .welcome-scan { display:flex; align-items:center; justify-content:center; gap:10px; width:100%; max-width:400px; min-height:56px; border-radius:16px; background:var(--moon); color:var(--night); font-size:17px; font-weight:600; text-decoration:none; }
 }
 

@@ -152,7 +152,7 @@
   setFxColours();
   new MutationObserver(setFxColours).observe(document.body, { attributes: true, attributeFilter: ['data-colour'] });
   clock.onBeat = (k) => {
-    thump(k === 'A' ? -0.7 : 0.7);
+    if (soundOn && ac) playHeartbeatTone(ac, k, true);
     if (finale && finaleShown) { if (k === 'A') { finaleBeat(); finFx.beat('A'); } return; }
     fx.beat(k);
   };
@@ -818,29 +818,11 @@
     requestAnimationFrame(animateRhythm);
   })();
 
-  // ---- sound: a soft "lub-dub" per beat, A on the left speaker, B on the right
+  // ---- heartbeat tones and session cues
   let ac = null, soundOn = false;
   function ensureAudio() {
     if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
     if (ac.state === 'suspended') ac.resume();
-  }
-  function thump(pan) {
-    if (!soundOn || !ac) return;
-    const t = ac.currentTime;
-    let out = ac.destination;
-    if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = pan; p.connect(ac.destination); out = p; }
-    for (const [dt, vol] of [[0, 0.8], [0.17, 0.45]]) {           // lub, then a softer dub
-      for (const [freq, type, v] of [[80, 'sine', 1], [160, 'triangle', 0.3]]) { // 160 Hz so laptop speakers can play it
-        const o = ac.createOscillator(), g = ac.createGain();
-        o.type = type;
-        o.frequency.setValueAtTime(freq * 1.5, t + dt);
-        o.frequency.exponentialRampToValueAtTime(freq, t + dt + 0.07);
-        g.gain.setValueAtTime(0.0001, t + dt);
-        g.gain.exponentialRampToValueAtTime(vol * v, t + dt + 0.012);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.22);
-        o.connect(g); g.connect(out); o.start(t + dt); o.stop(t + dt + 0.25);
-      }
-    }
   }
   function ding(freq = 880) {
     if (!soundOn || !ac) return;

@@ -75,7 +75,7 @@
     if (finaleOn) { if (k === me) { finFx.beat('A'); bump($('duoFinaleHeart')); } return; }
     fx.beat(side(k));
     // you hear and feel your partner's heart (on the shared rhythm once in sync)
-    if (k === them && HS.fingerOn()) { HS.thump(); HS.haptic(); }
+    if (k === them && HS.fingerOn()) { HS.playPartnerBeat(); HS.haptic(); }
   };
   function bump(el) { el.classList.remove('beat'); void el.offsetWidth; el.classList.add('beat'); }
 

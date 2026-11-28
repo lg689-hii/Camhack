@@ -67,8 +67,8 @@
   let lastPreview = 0;
   let haptics = store.get('haptics') !== false; // feel the partner's heartbeat (app only)
 
-  // ---- sound, online sessions only: the partner's heartbeat as a soft
-  // "lub-dub", and a chime when the pair reaches sync. With the big screen the
+  // ---- sound, online sessions only: the partner's heartbeat as a harmonic
+  // tone, and a chime when the pair reaches sync. With the big screen the
   // phone stays silent (the big screen has its own sound). Browsers only allow
   // sound after a tap, so the audio is switched on by the Start button (or any tap).
   let soundOn = !!room && store.get('sound') !== false;
@@ -82,22 +82,8 @@
     } catch (e) {}
   }
   document.addEventListener('pointerdown', () => { if (room) ensureAudio(); }, { once: true });
-  function thump() {
-    if (!soundOn || !ac) return;
-    const t = ac.currentTime;
-    for (const [dt, vol] of [[0, 0.9], [0.17, 0.5]]) {               // lub, then a softer dub
-      // pitched higher than the big screen's: phone speakers can't play 80 Hz
-      for (const [freq, type, v] of [[130, 'sine', 0.7], [260, 'triangle', 0.35]]) {
-        const o = ac.createOscillator(), g = ac.createGain();
-        o.type = type;
-        o.frequency.setValueAtTime(freq * 1.5, t + dt);
-        o.frequency.exponentialRampToValueAtTime(freq, t + dt + 0.07);
-        g.gain.setValueAtTime(0.0001, t + dt);
-        g.gain.exponentialRampToValueAtTime(vol * v, t + dt + 0.012);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.22);
-        o.connect(g); g.connect(ac.destination); o.start(t + dt); o.stop(t + dt + 0.25);
-      }
-    }
+  function playPartnerBeat() {
+    if (soundOn && ac) playHeartbeatTone(ac, player === 'A' ? 'B' : 'A');
   }
   function chime() {
     if (!soundOn || !ac) return;
@@ -121,7 +107,7 @@
     haptic: () => { if (nativeApp && haptics) toApp({ cmd: 'haptic' }); },
     fingerOn: () => !!(stream && finger),
     start: () => { ensureAudio(); showMeasuring(); startCamera(); },
-    thump: () => thump(), chime: () => chime(),
+    playPartnerBeat, chime: () => chime(),
     get started() { return !!stream; },
     guide: null,
   });
@@ -185,8 +171,7 @@
       else vid.facingMode = { ideal: 'environment' };
       stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: vid });
     } catch (e) {
-      cameraError = e;
-      render();
+      cameraFailed(e);
       return;
     }
     // phones have several rear lenses, and the browser doesn't always pick the
@@ -297,10 +282,20 @@
     window.heartSyncNative.status = (st) => {
       nativeStatus = st;
       if (st.torch) torch = st.torch === 'on' ? 'on' : st.torch === 'none' ? 'not supported' : 'off';
-      if (st.error) { cameraError = new Error(st.error); }
+      if (st.error) cameraFailed(new Error(st.error));
       $('camswitch').style.display = !useScreenLight && st.lenses && st.lenses.length > 1 ? '' : 'none';
       render();
     };
+  }
+
+  function cameraFailed(error) {
+    cameraError = error;
+    stream = null;
+    $('start').style.display = '';
+    $('start').textContent = 'Retry camera';
+    $('viewer').classList.remove('on');
+    document.body.classList.remove('running');
+    render();
   }
 
   function showMeasuring() {
@@ -341,7 +336,7 @@
     $('hapticToggle').style.display = nativeApp ? '' : 'none'; // vibration needs the iPhone app
   }
   $('hapticToggle').onclick = () => { haptics = !haptics; store.set('haptics', haptics); if (haptics) toApp({ cmd: 'haptic' }); renderSoundButtons(); };
-  $('soundToggle').onclick = () => { soundOn = !soundOn; store.set('sound', soundOn); ensureAudio(); if (soundOn) thump(); renderSoundButtons(); };
+  $('soundToggle').onclick = () => { soundOn = !soundOn; store.set('sound', soundOn); ensureAudio(); if (soundOn) playPartnerBeat(); renderSoundButtons(); };
   renderSoundButtons();
   $('camswitch').style.display = 'none';
   $('camswitch').onclick = () => {
