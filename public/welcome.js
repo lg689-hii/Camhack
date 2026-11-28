@@ -9,6 +9,8 @@
   let stream = null, timer = 0, detector = null, lastBad = 0;
 
   const say = (text) => { $('scanmsg').textContent = text; };
+  // the app shell (and browsers) colour the status bar from this
+  const theme = (c) => { const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = c; };
 
   // a Heart Sync join code is an address ending in /phone?p=A or /phone?p=B
   function joinUrl(text) {
@@ -33,6 +35,7 @@
     $('scanner').hidden = false;
     $('scanner').classList.remove('found');
     document.body.classList.add('scanning');
+    theme('#000000');
     say('Point your camera at your code on the big screen');
     try {
       if (!detector && 'BarcodeDetector' in window) {
@@ -101,6 +104,7 @@
     stop();
     $('scanner').hidden = true;
     document.body.classList.remove('scanning');
+    theme('#1f3029');
     if (location.hash === '#scan') history.replaceState(null, '', location.pathname + location.search);
   }
 

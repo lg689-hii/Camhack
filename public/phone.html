@@ -124,6 +124,10 @@
     </div></fieldset>
   </div>
   <section class="sheet-section">
+    <h3>Session</h3>
+    <button id="rescan" class="secondary" type="button">Scan a different code</button>
+  </section>
+  <section class="sheet-section">
     <h3>Camera</h3>
     <div id="camname" class="small"></div>
   </section>
@@ -141,6 +145,7 @@
   (() => {
     const welcome = !/^[AB]$/.test(new URLSearchParams(location.search).get('p') || '') || location.hash === '#scan';
     document.body.classList.toggle('welcoming', welcome);
+    if (welcome) document.querySelector('meta[name=theme-color]').content = '#1f3029';
     const s = document.createElement('script');
     s.src = welcome ? 'welcome.js' : 'phone.js';
     document.body.append(s);
@@ -151,6 +156,7 @@
   (() => {
     const sheet = document.getElementById('settings');
     document.getElementById('settingsOpen').onclick = () => sheet.showModal();
+    document.getElementById('rescan').onclick = () => { location.href = 'phone#scan'; };
     sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });
   })();
 </script>

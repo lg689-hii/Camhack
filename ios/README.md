@@ -1,0 +1,23 @@
+# Heart Sync on iPhone (Xcode)
+
+A small native shell that opens the phone page (`/phone`) full-screen. Everything inside it (the title page, the QR scanner, the pulse screen) comes from the server, so:
+
+- **A change to the web app** (anything in `public/`) reaches the iPhone app once it's on `main` and Cloudflare has redeployed (about a minute). Close the app (swipe it away) and open it again. The app clears its cache on every launch, so it always loads the newest version.
+- **Xcode is only needed** when something in `ios/` changes (this shell, the icon), or every 7 days with a free Apple ID.
+
+## First install, or after `ios/` changed
+
+1. Get the code on your Mac. First time: in Xcode, **Integrate → Clone…** (older Xcode: **Source Control → Clone…**), paste `https://github.com/lg689-hii/camhack` and pick `main`. Already cloned: **Integrate → Pull…** (or `git pull` in Terminal) on `main`.
+2. Open **`ios/HeartSync.xcodeproj`** (double-click it in Finder).
+3. Click the blue **HeartSync** project icon → target **HeartSync** → **Signing & Capabilities** → **Team**: pick your Apple ID (**Add an Account…** if the list is empty).
+4. Check that `serverURL` at the top of `HeartSync/HeartSyncApp.swift` matches your Cloudflare address.
+5. Plug in the iPhone, choose it at the top of Xcode and press **▶ Run**. It installs over the old app.
+   First time on that iPhone: **Settings → Privacy & Security → Developer Mode** on (the phone restarts), then **Settings → General → VPN & Device Management** → trust your developer certificate.
+
+If the old icon still shows after an update, delete the app from the phone and press **Run** again.
+
+## Using it
+
+The app opens on the title page. Tap **Scan the code** and point the camera at your code (A or B) on the big screen. You can swipe right from the left edge to go back to the title page, or use **Settings → Scan a different code**.
+
+With a free Apple ID the app stops opening after 7 days: plug the phone in and press **Run** again. The simulator has no camera, so use a real phone.
