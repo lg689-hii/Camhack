@@ -17,6 +17,7 @@
 //             plus {type:'presence', A:bool, B:bool}
 //   server -> everyone: {type:'guide', on, rate, t0}   t0 = server time the guide started
 //   server -> phone:  {type:'replaced'}         another phone took this slot; stop reconnecting
+//   server -> phone:  {type:'partnerBeat', t}   the OTHER phone's heartbeat (felt as a vibration in the app)
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -113,6 +114,8 @@ wss.on('connection', (ws) => {
         const msg = { ...m, player: ws.player };
         toDisplays(msg);
         record(msg);
+        // the other phone feels this heartbeat (a vibration in the iPhone app)
+        if (m.type === 'beat' && !m.filled) send(phones[ws.player === 'A' ? 'B' : 'A'], { type: 'partnerBeat', t: m.t });
       } else if (m.type === 'samples' && Array.isArray(m.data)) {
         record({ type: 'samples', player: ws.player, data: m.data });
       }

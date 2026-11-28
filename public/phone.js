@@ -45,12 +45,26 @@
   let looping = false;
   let cameraError = null;
 
+  // ---- inside the iPhone app: the app runs the camera itself (60 fps,
+  // exposure locked once the finger is on) and hands us each frame's average
+  // colour. Everything after that (pulse maths, coaching) is unchanged.
+  const nativeApp = window.heartSyncNative && window.heartSyncNative.available &&
+    window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.heartsync;
+  const toApp = (msg) => { try { window.webkit.messageHandlers.heartsync.postMessage(msg); } catch (e) {} };
+  let nativeOn = false;           // the app's camera is running for us
+  let nativeStatus = null;        // {lens, fps, exposure, iso, shutterMs, torch, lenses}
+  let nativeLens = store.get('nativeLens') || 'wide';
+  let lastPreview = 0;
+  const haptics = store.get('haptics') !== false; // feel the partner's heartbeat (app only)
+
   const net = Net(() => ({ type: 'hello', role: 'phone', player }), onMessage, () => render());
 
   function onMessage(m) {
     if (m.type === 'guide') guide = m;
     if (m.type === 'coach') { coach = m; coachAt = performance.now(); renderCoach(); }
     if (m.type === 'replaced') { replaced = true; render(); }
+    // the other player's heartbeat: a soft "lub-dub" vibration (iPhone app only)
+    if (m.type === 'partnerBeat' && nativeApp && haptics && stream && finger) toApp({ cmd: 'haptic' });
   }
 
   function setPlayer(p) {
@@ -66,6 +80,8 @@
   setPlayer(player);
 
   async function startCamera() {
+    if (nativeApp && !useScreenLight) return startNative();
+    if (nativeOn) { toApp({ cmd: 'stop' }); nativeOn = false; $('lens').classList.remove('native'); }
     if (stream) stream.getTracks().forEach((t) => t.stop());
     torch = 'off';
     try {
@@ -117,6 +133,45 @@
     live = false;
     if (!looping) { looping = true; loop(); } // one frame loop, even if the camera is restarted
   }
+  function startNative() {
+    if (stream && !stream.native) stream.getTracks().forEach((t) => t.stop());
+    const label = () => `iPhone ${nativeLens === 'ultra' ? 'ultra-wide' : 'main'} camera (app)`;
+    // a stand-in for the browser's camera stream, so the rest of the page
+    // (tips, coaching, saved lens) works unchanged
+    stream = { native: true, getTracks: () => [{ stop() {} }], getVideoTracks: () => [{ label: label(), getCapabilities: () => ({}), applyConstraints: async () => {} }] };
+    torch = 'on';
+    cameraError = null;
+    det.r.reset(); det.g.reset();
+    live = false; finger = false;
+    $('lens').classList.add('native');
+    $('camname').textContent = 'using: ' + label() + ', 60 fps, exposure locks once your finger is on';
+    $('camswitch').style.display = nativeStatus && nativeStatus.lenses && nativeStatus.lenses.length > 1 ? '' : 'none';
+    toApp({ cmd: 'start', lens: nativeLens });
+    nativeOn = true;
+    keepAwake();
+    render();
+  }
+  if (nativeApp) {
+    window.heartSyncNative.frames = (arr) => {
+      if (!nativeOn) return;
+      for (const f of arr) handleFrame(f[0], f[1], f[2], f[3], f[4], f[5]);
+      // the round preview shows the colour the camera sees (a glowing red fingertip)
+      const now = performance.now();
+      if (now - lastPreview > 100 && arr.length) {
+        lastPreview = now;
+        const f = arr[arr.length - 1];
+        $('lens').style.background = `rgb(${Math.round(f[1])}, ${Math.round(f[2])}, ${Math.round(f[3])})`;
+      }
+    };
+    window.heartSyncNative.status = (st) => {
+      nativeStatus = st;
+      if (st.torch) torch = st.torch === 'on' ? 'on' : st.torch === 'none' ? 'not supported' : 'off';
+      if (st.error) { cameraError = new Error(st.error); }
+      $('camswitch').style.display = !useScreenLight && st.lenses && st.lenses.length > 1 ? '' : 'none';
+      render();
+    };
+  }
+
   function showMeasuring() {
     $('howto').style.display = 'none';
     $('start').style.display = 'none';
@@ -146,6 +201,14 @@
   $('start').onclick = () => { showMeasuring(); startCamera(); };
   $('camswitch').style.display = 'none';
   $('camswitch').onclick = () => {
+    if (nativeApp && !useScreenLight) {
+      const lenses = (nativeStatus && nativeStatus.lenses) || ['wide'];
+      nativeLens = lenses[(lenses.indexOf(nativeLens) + 1) % lenses.length];
+      store.set('nativeLens', nativeLens);
+      showMeasuring();
+      startNative();
+      return;
+    }
     if (!backCams.length) return;
     camIndex = (camIndex + 1) % backCams.length;
     showMeasuring();
@@ -189,9 +252,15 @@
       if (pr >= 250) sat++;
     }
     r /= n; g /= n; b /= n;
+    handleFrame(t, r, g, b, red / n, sat / n);
+  }
+
+  // one frame's average colour (from the browser camera above, or from the
+  // iPhone app's native camera) -> finger check, pulse detection
+  function handleFrame(t, r, g, b, coverage, saturated) {
     lastRGB = [r, g, b];
-    diag.coverage = red / n;
-    diag.saturated = sat / n;
+    diag.coverage = coverage;
+    diag.saturated = saturated;
     diag.brightness = (r + g + b) / 3;
     // movement: a pulse changes brightness by well under 1% between frames,
     // a finger shifting changes it by several %
@@ -320,7 +389,8 @@
     $('debug').innerHTML =
       `player ${player} · server ${net.connected ? 'connected' : 'DISCONNECTED'} · clock offset ${Math.round(net.offset)} ms (rtt ${net.rtt ?? '-'})<br>` +
       `torch: ${useScreenLight ? 'screen light' : torch} · channel ${channel} · quality ${d.quality.toFixed(2)}<br>` +
-      `signal ${d.amp.toFixed(3)} (min ${d.minAmp}) · coverage ${(diag.coverage * 100).toFixed(0)}% · samples sent ${samplesSent} · rgb ${lastRGB.map((x) => x.toFixed(0)).join(', ')} · finger ${finger}`;
+      `signal ${d.amp.toFixed(3)} (min ${d.minAmp}) · coverage ${(diag.coverage * 100).toFixed(0)}% · samples sent ${samplesSent} · rgb ${lastRGB.map((x) => x.toFixed(0)).join(', ')} · finger ${finger}` +
+      (nativeOn && nativeStatus ? `<br>app camera: ${nativeStatus.lens} · ${nativeStatus.fps ?? '?'} fps · exposure ${nativeStatus.exposure} · ISO ${nativeStatus.iso ?? '?'} · shutter ${nativeStatus.shutterMs ?? '?'} ms${nativeStatus.error ? ' · ERROR ' + nativeStatus.error : ''}` : '');
   }
 
   let samplesSent = 0;

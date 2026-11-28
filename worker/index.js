@@ -143,6 +143,11 @@ export class Room extends DurableObject {
         const msg = { ...m, player: a.player };
         this.toDisplays(msg);
         this.record(msg);
+        // the other phone feels this heartbeat (a vibration in the iPhone app)
+        if (m.type === 'beat' && !m.filled) {
+          const other = a.player === 'A' ? 'B' : 'A';
+          for (const { w, a: oa } of this.sockets(ws)) if (oa.role === 'phone' && oa.player === other) this.send(w, { type: 'partnerBeat', t: m.t });
+        }
       } else if (m.type === 'samples' && Array.isArray(m.data)) {
         this.record({ type: 'samples', player: a.player, data: m.data });
       }

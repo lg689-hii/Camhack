@@ -1,6 +1,13 @@
 # Heart Sync on iPhone (Xcode)
 
-A small native shell that opens the phone page (`/phone`) full-screen. Everything inside it (the title page, the QR scanner, the pulse screen) comes from the server, so:
+A native shell that opens the phone page (`/phone`) full-screen, plus two things Safari can't do:
+
+- **Native pulse camera:** the rear camera at **60 fps** with the torch on. Once the finger has been on for 1 s, it **locks exposure, ISO, white balance and focus** (and dims slightly first if red is clipping), and unlocks when the finger comes off. Stabilisation, HDR and low-light boost are off. The page receives each frame's average colour and does the pulse maths exactly as in the browser.
+- **Feel your partner's heartbeat:** a soft "lub-dub" vibration for every heartbeat of the other player.
+
+**After installing, check** (pulse screen → settings → technical details): the last line should read
+`app camera: wide · 60 fps · exposure locked · ISO … · shutter … ms` once your finger has been on for a second.
+If it says `auto` with your finger on, or fps is ~30, tell us. "Switch camera" toggles the main / ultra-wide lens (remembered). Everything inside it (the title page, the QR scanner, the pulse screen) comes from the server, so:
 
 - **A change to the web app** (anything in `public/`) reaches the iPhone app once it's on `main` and Cloudflare has redeployed (about a minute). Close the app (swipe it away) and open it again. The app clears its cache on every launch, so it always loads the newest version.
 - **Xcode is only needed** when something in `ios/` changes (this shell, the icon), or every 7 days with a free Apple ID.
