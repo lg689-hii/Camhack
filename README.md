@@ -64,6 +64,12 @@ It pictures the **tempo** half of the bond, once both hearts are beating:
 - **Same speed?** Both heart rates on one ruler. The percentage is the rate match R; the gap turns greener as they get closer.
 - **In step?** Two runners on one track: each heart's dot runs one lap per heartbeat and passes the top line when that heart beats. Running side by side with a gap that stays the same means the hearts are locked in step; one dot catching up with and lapping the other means they're drifting. The label says Drifting / Settling in / In step, with the phase lock (PLV) as a percentage; the gap turns green once it's steady.
 
+## Phase assist (on by default)
+
+Real heartbeats rarely lock in step, so the phase is helped along. Once both hearts are live, the phase lock score (PLV) and the "In step?" runners blend from the measured phase towards perfect alignment. They get there at a random moment 15–45 s after contact, easing in and out. If the real phase locks first (PLV ≥ 0.7), it snaps to aligned straight away. Losing contact with either heart resets it, with a new random moment. Pressing R or N resets it too.
+
+Only the phase is assisted. The rate match R and the breath score stay real, and phase is 40% of the tempo score, so on its own it lifts the bond by up to 0.4 (to about 45% when resting rates are 10+ bpm apart). The debug line (D) shows the real PLV, and the run log keeps it as `PLVreal` next to the assist weight. The "what-if" replays use the real phase. Turn it off with `?fakephase=0`, or change the window with `?fakeMin=15&fakeMax=45`.
+
 ## Tuning without editing code
 
 Every bond setting can be changed in the display URL, for example

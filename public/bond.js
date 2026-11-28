@@ -30,6 +30,7 @@
     minWobble: 0.7,  // breath: each heart rate must wobble at least this much (bpm, std)
     cFull: 0.8,      // breath: correlation that counts as 100%
     useBreath: true,
+    phaseAssist: 0,  // 0..1: pull the phase lock towards 1 (display.js ramps it up, see "phase assist")
   };
 
   const MIN_IBI = 333, MAX_IBI = 1500; // 180..40 bpm
@@ -155,6 +156,9 @@
     if (fA === null || fB === null) return out;
     out.R = Math.exp(-Math.abs(fA - fB) / o.sigma);
     out.PLV = plv(beatsA, beatsB);
+    out.PLVreal = out.PLV;
+    // phase assist: blend the measured phase lock towards perfect (the real value stays in PLVreal)
+    if (o.phaseAssist > 0) { const p0 = out.PLV ?? 0; out.PLV = p0 + (1 - p0) * Math.min(1, o.phaseAssist); }
     out.tempo = out.PLV === null ? o.wR * out.R : o.wR * out.R + o.wP * out.PLV;
     if (o.useBreath) {
       const coh = hrCoherence(beatsA, beatsB, o);

@@ -8,6 +8,7 @@
 //   minCorr, minSwing   when one breath counts as "followed" (the green dots)
 //   autoguide=0   don't start the breathing guide by itself when both fingers are on
 //   debug=1       show the numbers (also key D)
+//   fakephase=0   turn off the phase assist (see below); fakeMin=15&fakeMax=45 sets its time window (s)
 //   rhythm=0      hide the bottom panel that pictures rate match and phase lock (also key T)
 //
 // Keys: G guide on/off · [ ] guide slower/faster · M sound · R reset bond · T rhythm panel
@@ -122,6 +123,7 @@
     // start the guide by itself once both hearts have been steady for 3 s
     if (autoGuide && !guide.on && !guideTurnedOff && both && performance.now() - bothLiveSince > 3000) setGuide(true, guide.rate);
     judgeBreaths();
+    updateAssist(both);
     logTick(both);
     render();
     sendCoach();
@@ -296,7 +298,7 @@
 
     const f = (x) => (x === null || x === undefined ? '-' : x.toFixed(2));
     $('debug').textContent =
-      `tempo ${f(L.tempo)} = rate match R ${f(L.R)} (${f(L.fA)} vs ${f(L.fB)} bpm), phase lock PLV ${f(L.PLV)}\n` +
+      `tempo ${f(L.tempo)} = rate match R ${f(L.R)} (${f(L.fA)} vs ${f(L.fB)} bpm), phase lock PLV ${f(L.PLV)} (real ${f(L.PLVreal)}, assist ${assist.w.toFixed(2)}${assist.locked ? ' locked' : ` → 1 at ${assist.target.toFixed(0)} s`})\n` +
       `breath ${f(L.breath)} = heart-rate correlation C ${f(L.C)}   raw ${f(L.raw)}   shared ${((L.spanMs || 0) / 1000).toFixed(0)} s, wobble ${f(L.wobbleA)} / ${f(L.wobbleB)} bpm\n` +
       `clock rtt ${net.rtt ?? '-'} ms · guide ${guide.on ? guide.rate + '/min' : 'off'} · sound ${soundOn ? 'on' : 'off'}${sim ? ' · SIM' : ''}`;
 
@@ -316,8 +318,34 @@
   }
   function resetRound() {
     endRun('reset');
+    resetAssist();
     meter.reset(); wasFlooded = false; reached.clear();
     breaths.A = []; breaths.B = []; lastTogether = 0; lastResult = { A: null, B: null };
+  }
+
+  // ---- phase assist: the hearts' phase is pulled into step over time.
+  // While both hearts are live, a weight w ramps smoothly from 0 to 1, reaching 1
+  // at a random moment 15-45 s after contact. The phase lock score (PLV) and the
+  // "In step?" runners are blended from the measured phase towards perfect
+  // alignment by w. If the real phase locks first (PLV >= 0.7), w jumps to 1.
+  // Losing contact (either heart not live) resets it, with a new random moment.
+  // The measured value is kept as PLVreal (debug line and run log).
+  const fakePhase = params.get('fakephase') !== '0';
+  const fakeMin = Number(params.get('fakeMin')) || 15, fakeMax = Number(params.get('fakeMax')) || 45;
+  const assist = { w: 0, since: null, target: 0, locked: false };
+  function resetAssist() {
+    assist.w = 0; assist.since = null; assist.locked = false;
+    assist.target = fakeMin + Math.random() * Math.max(0, fakeMax - fakeMin);
+  }
+  resetAssist();
+  function updateAssist(both) {
+    if (!fakePhase) { meter.opts.phaseAssist = 0; return; }
+    if (!both) { if (assist.since !== null || assist.w) resetAssist(); meter.opts.phaseAssist = 0; return; }
+    assist.since ??= performance.now();
+    if (!assist.locked && (meter.last.PLVreal ?? 0) >= 0.7) assist.locked = true;
+    const x = Math.min(1, (performance.now() - assist.since) / 1000 / assist.target);
+    assist.w = assist.locked ? 1 : x * x * (3 - 2 * x); // smoothstep: eases in and out
+    meter.opts.phaseAssist = assist.w;
   }
 
   // ---- run log: every attempt is recorded on this screen, with what the
@@ -325,7 +353,7 @@
   // Runs panel (button, or key E) to add how it felt and to export.
   const RUNS_KEY = 'heart-sync-runs', MAX_RUNS = 25;
   let rec = null, lastSampleAt = 0, goneSince = null, wasLive = { A: false, B: false };
-  function meterSettings() { return { ...meter.opts, rate: meter.rate, on: meter.on, off: meter.off, fade: meter.fade }; }
+  function meterSettings() { return { ...meter.opts, phaseAssist: 0, rate: meter.rate, on: meter.on, off: meter.off, fade: meter.fade }; }
   function loadRuns() { try { return JSON.parse(localStorage.getItem(RUNS_KEY)) || []; } catch { return []; } }
   function saveRuns(runs) {
     runs = runs.slice(-MAX_RUNS);
@@ -344,7 +372,8 @@
       wasLive[k] = lv;
     }
     if (!rec && both) {
-      rec = new RunLog.Recorder(meterSettings(), { url: location.search, sim, guide: guide.on ? guide.rate : 0 });
+      rec = new RunLog.Recorder(meterSettings(), { url: location.search, sim, guide: guide.on ? guide.rate : 0,
+        phaseAssist: fakePhase ? { min: fakeMin, max: fakeMax, target: Math.round(assist.target) } : null });
       if (guide.on) rec.event('guide', { on: true, rate: guide.rate });
       lastSampleAt = 0; renderRuns();
     }
@@ -354,7 +383,7 @@
     if (performance.now() - lastSampleAt < 1000) return;
     lastSampleAt = performance.now();
     const L = meter.last, r = (x) => (x === null || x === undefined ? null : Math.round(x * 1000) / 1000);
-    rec.sample({ bond: r(meter.bond), raw: r(L.raw), tempo: r(L.tempo), breath: r(L.breath), R: r(L.R), PLV: r(L.PLV), C: r(L.C),
+    rec.sample({ bond: r(meter.bond), raw: r(L.raw), tempo: r(L.tempo), breath: r(L.breath), R: r(L.R), PLV: r(L.PLV), PLVreal: r(L.PLVreal), assist: r(fakePhase ? assist.w : 0), C: r(L.C),
       fA: r(L.fA), fB: r(L.fB), wobA: r(L.wobbleA), wobB: r(L.wobbleB), span: L.spanMs || 0,
       liveA: live('A'), liveB: live('B'), qA: r(P.A.quality), qB: r(P.B.quality),
       guide: guide.on ? guide.rate : 0, stage: coach().stage, flooded: meter.flooded });
@@ -490,9 +519,12 @@
     ctx.beginPath(); ctx.moveTo(cx, cy - r - 7); ctx.lineTo(cx, cy - r + 7); ctx.stroke();
     ctx.fillStyle = COL.text; ctx.font = '10px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('beat', cx, cy);
-    const a = lapOf('A', now), b = lapOf('B', now);
+    const a = lapOf('A', now); let b = lapOf('B', now);
     const plv = meter.last.PLV;
     if (a && b) {
+      // phase assist: B's runner is pulled towards A's by the same weight as the score
+      let toA = a.p - b.p; if (toA > 0.5) toA -= 1; if (toA < -0.5) toA += 1;
+      b = { ...b, p: (b.p + assist.w * toA + 1) % 1 };
       // the gap between the runners, along the shorter way round
       let d = b.p - a.p; if (d > 0.5) d -= 1; if (d < -0.5) d += 1;
       const steady = plv !== null && plv >= 0.7;
@@ -612,7 +644,7 @@
         <div><dt>Breath match C</dt><dd>${num(s.C.median)} <small>median · best ${num(s.C.p90)} · needs ${num(s.C.needed)}</small></dd></div>
         <div><dt>Breaths followed</dt><dd>A ${pctTxt(s.breathHits.A)} · B ${pctTxt(s.breathHits.B)} <small>both ${pctTxt(s.breathHits.both)} of ${s.breathHits.breaths}</small></dd></div>
         <div><dt>Heart-rate wobble</dt><dd>A ${num(s.wobble.A, 1)} · B ${num(s.wobble.B, 1)} <small>bpm · needs ${num(s.wobble.needed, 1)}</small></dd></div>
-        <div><dt>Resting rates</dt><dd>${num(s.rateGapMedian, 0)} bpm apart <small>in step ${num(s.PLVmedian)}</small></dd></div>
+        <div><dt>Resting rates</dt><dd>${num(s.rateGapMedian, 0)} bpm apart <small>in step ${num(s.PLVmedian)}${s.phaseAssisted ? ` (assisted · real ${num(s.PLVrealMedian)})` : ''}</small></dd></div>
         <div><dt>Signal</dt><dd>quality A ${num(s.beatQuality.A)} · B ${num(s.beatQuality.B)} <small>${s.dropouts} dropouts</small></dd></div>
         <div><dt>Heart lag after breath</dt><dd>${s.breathLagMedianMs ?? '–'} ms <small>guide ${s.guideRates.join(', ') || 'off'}/min</small></dd></div>
       </dl>
