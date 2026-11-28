@@ -91,6 +91,46 @@ for (const [name, cfg] of cases) {
   check('pure noise: low average quality', meanQ < 0.4, `mean quality ${meanQ.toFixed(2)}`);
 }
 
+// 7. the displayed rate must not halve at faster heart rates (seen on real
+//    phones: the rhythm method can lock onto 2 beats), and must still follow
+//    real changes. Synthetic signal with a strong second bump and noise.
+function shownRate(bpmAt, { seconds = 60, noise = 0.45, notch = 0.35 } = {}) {
+  const det = new PPGDetector();
+  let t = 0, ph = 0, last = 0;
+  const out = [];
+  while (t < seconds * 1000) {
+    ph += (bpmAt(t) / 60000) * (t - last); last = t;
+    const p = ph % 1;
+    const v = 200 + 3 * Math.sin(2 * Math.PI * t / 7000) - (Math.exp(-((p - 0.2) ** 2) / (2 * 0.06 ** 2)) + notch * Math.exp(-((p - 0.5) ** 2) / (2 * 0.08 ** 2))) + noise * gauss();
+    det.push(t, v);
+    if (t > 10000 && det.bpm) out.push({ t, shown: det.bpm, truth: bpmAt(t) });
+    t += 1000 / 30 + (rand() - 0.5) * 8;
+  }
+  return out;
+}
+for (const [bpm, notch] of [[95, 0.6], [110, 0.35], [120, 0.5]]) {
+  const r = shownRate(() => bpm, { notch });
+  const halved = r.filter((x) => x.shown < 0.65 * x.truth).length / r.length;
+  // (very noisy signal, so allow ±8 bpm: the point here is no halving)
+  const ok = r.filter((x) => Math.abs(x.shown - x.truth) < 8).length / r.length;
+  check(`no halving at ${bpm} bpm`, halved === 0 && ok > 0.9, `halved ${(halved * 100).toFixed(1)}%, within 8 bpm ${(ok * 100).toFixed(0)}%`);
+}
+{
+  // a real, gradual rise 70 -> 100 over 20 s (e.g. nerves): must be followed
+  const r = shownRate((t) => 70 + 30 * Math.min(1, Math.max(0, (t - 15000) / 20000)));
+  const end = r.filter((x) => x.t > 45000);
+  const ok = end.filter((x) => Math.abs(x.shown - x.truth) < 6).length / end.length;
+  check('follows a real gradual rise 70 -> 100', ok > 0.9, `${(ok * 100).toFixed(0)}% within 6 bpm at the end`);
+}
+{
+  // a real sudden jump 70 -> 105 at 30 s: shown within ~10 s, not ignored forever
+  // (realistic noise, similar to the first real Lab recording)
+  const r = shownRate((t) => (t < 30000 ? 70 : 105), { noise: 0.3 });
+  const later = r.filter((x) => x.t > 42000);
+  const ok = later.filter((x) => Math.abs(x.shown - 105) < 6).length / later.length;
+  check('accepts a real sudden jump after a few seconds', ok > 0.9, `${(ok * 100).toFixed(0)}% within 6 bpm after 12 s`);
+}
+
 // ---- bond maths ----
 function train(bpm, seconds, offsetMs = 0, jitter = 15) {
   const out = []; const ibi = 60000 / bpm;

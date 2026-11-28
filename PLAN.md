@@ -116,4 +116,7 @@ There are two ways to be in sync, and the bond takes whichever is stronger.
 - [x] Lab page (`/lab`): one-phone diagnosis of sensing vs detector problems
 - [x] Run Lab trials on real phones → first trial (iPhone, ultra-wide lens + torch): signal CLEAR (16.7 dB); detector jumpy (±4.4 bpm, read ~3 high) → software fix
 - [x] Detector fix: displayed bpm from the rhythm of the last 6 s (autocorrelation, drift removed); sub-frame beat timing; 2.5 s warm-up skip; missed beats (≈2× interval) filled in. Synthetic tests: shown rate 4-5× steadier, missed-beat jitter at 100 bpm ±149 → ±14 ms
-- [ ] Re-run Lab on real phones to confirm
+- [x] Halving fix: the live detector's drift removal amplified noise near 0.9 Hz (= half of 105-110 bpm), faking a 2-beat rhythm. Rhythm rate now cleans its own raw window (cubic + Gaussian high-pass, centred), safer half-rate check, hold through weak patches, jump guard (>20% change shown only after 3 s). Synthetic: halving at 95-110 bpm 20-27% -> 0% (rare only at extreme noise), no doubling
+- [x] Phone: remembers player slot and the lens/light that last gave a clear pulse; beats only go to the big screen once the pulse has settled (4 regular beats); status 'pulse found ✓'
+- [ ] Re-run on real phones (two people) to confirm
+- [ ] C: analyse a two-person recording from /recordings
