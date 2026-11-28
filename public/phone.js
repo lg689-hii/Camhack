@@ -122,6 +122,7 @@
     $('start').style.display = 'none';
     $('viewer').classList.add('on');
     $('wave').classList.add('on');
+    document.body.classList.add('running');
   }
 
   // the screen must not sleep mid-measurement. The lock is dropped whenever
@@ -226,8 +227,8 @@
 
   function onBeat(beat) {
     diag.lastBeatAt = beat.t;
-    $('heart').classList.add('beat'); $('lens').classList.add('beat');
-    setTimeout(() => { $('heart').classList.remove('beat'); $('lens').classList.remove('beat'); }, 120);
+    $('lens').classList.add('beat');
+    setTimeout(() => { $('lens').classList.remove('beat'); }, 120);
     // "live" = a few clean, regular beats in a row. Until then the big
     // screen isn't fed, so its heart doesn't twitch on a finger still settling
     const d = current();
@@ -301,7 +302,7 @@
     return { msg: d.quality < 0.65 ? 'Got your pulse' : 'Got your pulse ❤', tips, ring: d.quality < 0.65 ? 'fair' : 'good', progress: 1 };
   }
 
-  const RING_COLOURS = { idle: 'transparent', finding: 'var(--blue)', bad: 'var(--warn)', fair: 'var(--blue)', good: 'var(--ok)' };
+  const RING_COLOURS = { idle: 'transparent', finding: 'var(--info)', bad: 'var(--warn)', fair: 'var(--info)', good: 'var(--ok)' };
   const CIRC = 2 * Math.PI * 45;
   let lastTipsHtml = '';
 
@@ -310,7 +311,7 @@
     const a = advise();
     $('bpm').textContent = finger && d.bpm ? Math.round(d.bpm) : '--';
     $('msg').textContent = a.msg;
-    const html = a.tips.slice(0, 3).map((t) => `<li class="${t.kind}"><span class="ic">${t.ic}</span><span>${t.text}</span></li>`).join('');
+    const html = a.tips.slice(0, 3).map((t) => `<li class="${t.kind}"><span class="ic" aria-hidden="true"></span><span>${t.text}</span></li>`).join('');
     if (html !== lastTipsHtml) { $('tips').innerHTML = html; lastTipsHtml = html; } // don't flicker
     const fg = $('ringfg');
     fg.style.stroke = RING_COLOURS[a.ring];
@@ -348,7 +349,7 @@
     let min = Infinity, max = -Infinity;
     for (const s of sig) if (s.t >= t0) { min = Math.min(min, s.v); max = Math.max(max, s.v); }
     if (max <= min) return;
-    wctx.strokeStyle = '#e0245e'; wctx.lineWidth = 2; wctx.beginPath();
+    wctx.strokeStyle = '#365442'; wctx.lineWidth = 2.5; wctx.lineJoin = 'round'; wctx.beginPath();
     let first = true;
     for (const s of sig) {
       if (s.t < t0) continue;
@@ -358,8 +359,8 @@
     }
     wctx.stroke();
     // beat markers
-    wctx.fillStyle = '#fff';
-    for (const bt of current().beats) if (bt >= t0) wctx.fillRect(((bt - t0) / 5000) * W - 1, 0, 2, 10);
+    wctx.fillStyle = '#c98a3a';
+    for (const bt of current().beats) if (bt >= t0) { wctx.beginPath(); wctx.arc(((bt - t0) / 5000) * W, 6, 3.5, 0, Math.PI * 2); wctx.fill(); }
   }
 
   // what the big screen says about this player: the bond, what to do now,
@@ -375,7 +376,7 @@
     $('coachfill').style.width = coach.bond + '%';
     $('coachtext').textContent = mine.text || '';
     const b = Array.isArray(mine.breaths) ? mine.breaths : [];
-    $('coachdots').innerHTML = b.length ? 'your breaths: ' + b.map((g) => `<i class="${g ? 'good' : ''}"></i>`).join('') : '';
+    $('coachdots').innerHTML = b.length ? '<span>Your breaths</span>' + b.map((g) => `<i class="${g ? 'good' : ''}"></i>`).join('') : '';
   }
   setInterval(renderCoach, 1000);
 

@@ -4,9 +4,40 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Heart Sync</title>
+<meta name="theme-color" content="#f5f3eb">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="display.webmanifest">
+<link rel="icon" href="icons/favicon-32.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="meditation.css">
 </head>
-<body class="studio">
+<body class="studio welcoming">
+<!-- title page: shown until both phones have joined -->
+<section id="welcome" aria-labelledby="welcomeTitle">
+  <div class="welcome-brand">Heart Sync</div>
+  <div class="welcome-copy">
+    <h1 id="welcomeTitle">Our lives run <br><em>out of sync.</em></h1>
+    <p>Different days, different screens, different heartbeats. <br class="wide">Here's two minutes to come back together.</p>
+  </div>
+  <div class="welcome-pair">
+    <a class="welcome-person" id="welcomeA" href="phone?p=A">
+      <div class="welcome-heart heart idle"><img class="heart-art" src="heart-dots.webp" alt=""></div>
+      <div class="qr" id="wqrA" role="img" aria-label="QR code to join as heart A"></div>
+      <div class="welcome-joined" aria-hidden="true">✓</div>
+      <span class="welcome-label"><b>Heart A</b><small class="welcome-state">Scan to join</small></span>
+    </a>
+    <div class="welcome-cta">Scan a code each</div>
+    <a class="welcome-person" id="welcomeB" href="phone?p=B">
+      <div class="welcome-heart heart idle"><img class="heart-art" src="heart-dots.webp" alt=""></div>
+      <div class="qr" id="wqrB" role="img" aria-label="QR code to join as heart B"></div>
+      <div class="welcome-joined" aria-hidden="true">✓</div>
+      <span class="welcome-label"><b>Heart B</b><small class="welcome-state">Scan to join</small></span>
+    </a>
+  </div>
+  <a class="welcome-scan" href="phone#scan">Scan the code on the big screen</a>
+  <nav class="welcome-foot" aria-label="More"><a href="?sim=1">Try a demo</a><button id="welcomeSkip" type="button">Skip intro</button><a href="/lab">Pulse lab</a></nav>
+</section>
 <header class="topbar">
   <a class="brand" href="/display">Heart Sync</a>
   <nav aria-label="Practice tools"><button id="runsOpen" type="button">Runs</button><button id="appearanceOpen" type="button">Appearance</button><a href="/lab">Pulse lab</a></nav>
