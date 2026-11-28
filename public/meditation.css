@@ -743,3 +743,22 @@ body.solo #roomcard { display:none !important; }
 #duo .cues-btn { width:44px; height:44px; padding:0; justify-content:center; flex:none; }
 #duo .cues-btn span { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 #duoHold circle { stroke-width:3.2; }
+/* back to the title page */
+.appbar-start { display:flex; align-items:center; gap:2px; margin-left:-12px; }
+.backbtn { color:inherit; flex:none; }
+#duo .backbtn { margin-left:-10px; }
+.duo-bar .duo-brand { margin-right:auto; }
+.finale-done { position:relative; color:var(--moon) !important; opacity:0; transition:opacity 1.2s ease 3.2s; }
+#duoFinale.on > .finale-done { opacity:.85; }
+/* title page: scrolls when it doesn't fit (small phones, keyboard open) */
+.handset.welcoming { overflow-y:auto; }
+.handset.welcoming #welcome { justify-content:safe center; overflow:visible; }
+.handset #welcome::before { position:fixed; }
+/* the online panel's way back: always in the top-left corner */
+.online-back { display:none; position:fixed; z-index:45; top:calc(var(--st) + 8px); left:max(8px,env(safe-area-inset-left)); color:var(--moon); background:#0000004d; }
+.online-choosing .online-back { display:grid; }
+.duo-bar { gap:4px; }
+.duo-bar .duo-brand { min-width:0; flex:1 1 auto; flex-wrap:wrap; row-gap:4px; }
+.duo-bar .duo-brand span { white-space:nowrap; font-size:21px; }
+#duo .cues-btn, #duoSettings { flex:none; }
+@media (max-width:400px) { .duo-bar .duo-brand span { display:none; } }

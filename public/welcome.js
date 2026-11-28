@@ -124,6 +124,7 @@
   }
   $('onlineOpen').onclick = () => showOnline(true);
   $('onlineBack').onclick = () => showOnline(false);
+  $('onlineBackTop').onclick = () => { $('codeIn').blur(); showOnline(false); };
   for (const b of document.querySelectorAll('[data-online]')) b.onclick = () => { close(); showOnline(true); };
   $('onlineCreate').onclick = () => {
     if (navigator.vibrate) navigator.vibrate(20);

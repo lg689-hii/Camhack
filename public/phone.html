@@ -42,6 +42,7 @@
     <p id="welcomeHistory" class="welcome-history"></p>
   </div>
   <!-- online: make a code, or type in your partner's -->
+  <button id="onlineBackTop" class="iconbtn online-back" type="button" aria-label="Back"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
   <div id="onlinePanel" class="online-panel" hidden>
     <button id="onlineCreate" class="online-choice" type="button">
       <span class="oc-icon" aria-hidden="true">＋</span>
@@ -93,7 +94,7 @@
   <button id="introNext" class="big light" type="button">Next</button>
 </div>
 <header class="appbar">
-  <span class="appbar-title">Heart Sync</span>
+  <span class="appbar-start"><button class="iconbtn backbtn" data-back type="button" aria-label="Back to the title page"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><span class="appbar-title">Heart Sync</span></span>
   <div class="seg" role="group" aria-label="Which heart is this phone"><button id="pA" type="button">A</button><button id="pB" type="button">B</button></div>
   <button id="settingsOpen" class="iconbtn" type="button" aria-label="Settings">
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
@@ -170,6 +171,7 @@
 <!-- online: the whole session runs on the phones (duo.js) -->
 <section id="duo" aria-label="Online session" hidden>
   <div class="duo-bar">
+    <button class="iconbtn backbtn" data-back type="button" aria-label="Back to the title page"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div class="duo-brand"><span>Heart Sync</span><small id="duoRoom"></small><small id="duoLevel" class="duo-level"></small></div>
     <button id="duoCues" class="cues-btn" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 12c3 4 15 4 18 0"/><path d="M7 15.5l-1.2 2M12 16.6v2.3M17 15.5l1.2 2"/></svg><span>Close your eyes?</span></button>
     <button id="duoSettings" class="iconbtn" type="button" aria-label="Settings">
@@ -228,6 +230,7 @@
   <p id="duoFinaleHistory"></p>
   <canvas id="duoCard" class="summary-card" width="1080" height="1350" aria-label="Your session: both heart-rate waves, the best stretch together and the breaths you followed"></canvas>
   <div class="finale-actions"><button id="duoSave" class="big ghost" type="button">Save image</button><button id="duoAgain" class="big light" type="button">Breathe again</button></div>
+  <button class="quiet light finale-done" data-back type="button">Done</button>
 </div>
 
 <dialog id="settings" class="sheet" aria-labelledby="settingsTitle">
@@ -307,6 +310,12 @@
     document.getElementById('duoSettings').onclick = () => sheet.showModal();
     document.getElementById('rescan').onclick = () => { location.href = 'phone#scan'; };
     document.getElementById('leaveOnline').onclick = () => { location.href = 'phone'; };
+    // back to the title page (asks first in the middle of a session with a partner)
+    for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => {
+      const inSession = document.body.classList.contains('duo-on') && !document.body.classList.contains('solo') && document.getElementById('duoFinale').hidden;
+      if (inSession && !confirm('Leave the session? Your partner will see it paused.')) return;
+      location.href = 'phone';
+    };
     sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });
   })();
 </script>
