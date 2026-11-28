@@ -355,5 +355,32 @@ const ramp = (from, to, t0, t1) => (t) => from + (to - from) * Math.min(1, Math.
   check('no beats: no verdict', breathFollow([], 20000, 10000) === null);
 }
 
+// 8. a drifting signal must not read as the slowest allowed rate (40 bpm),
+//    and the shown number must not freeze for long: synthetic slow wander with
+//    a very weak pulse (like a finger pressing too hard on a real phone)
+{
+  const det = new PPGDetector();
+  let t = 0, ph = 0, last = 0, at40 = 0, n = 0, run = 0, maxRun = 0, prev = null, lastS = -1;
+  let w = 0, wv = 0; // irregular slow pressure wander: a smoothed random walk
+  while (t < 60000) {
+    ph += (75 / 60000) * (t - last); last = t;
+    const p = ph % 1;
+    wv = 0.97 * wv + 0.08 * gauss(); w = 0.995 * w + wv;
+    const wander = w;
+    const v = 120 + wander - 0.15 * Math.exp(-((p - 0.2) ** 2) / (2 * 0.06 ** 2)) + 0.3 * gauss();
+    det.push(t, v);
+    if (t > 8000 && t - lastS >= 500) {
+      lastS = t; n++;
+      if (det.bpm && det.bpm < 47) at40++; // at/near the slowest allowed rate
+      const k = det.bpm ? Math.round(det.bpm) : null;
+      if (k !== null && k === prev) { run++; maxRun = Math.max(maxRun, run); } else run = 0;
+      prev = k;
+    }
+    t += 1000 / 30 + (rand() - 0.5) * 8;
+  }
+  check('drifting signal: not stuck at the slowest allowed rate', at40 / n < 0.05, `${at40} of ${n} readings at the floor`);
+  check('drifting signal: shown number never frozen > 8 s', maxRun / 2 <= 8, `longest identical value ${(maxRun / 2).toFixed(1)} s`);
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');
 process.exit(failures ? 1 : 0);
