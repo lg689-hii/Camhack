@@ -15,51 +15,57 @@
   <section class="practice" aria-labelledby="sessionTitle">
     <div class="session-copy">
       <h1 id="sessionTitle">Breathe<br><em>together.</em></h1>
-      <div class="welcome">
-        <p>A quiet breathing practice for two. Use your phones to find your pulses, then follow the same breath.</p>
-        <button class="primary-action" id="joinOpen" type="button">Connect phones <span aria-hidden="true">→</span></button>
+      <p class="intro">A quiet breathing practice for two. Your phones read your pulses; follow the same breath and watch your hearts find each other.</p>
+      <ol id="steps" aria-label="Session steps">
+        <li id="step0"><b>Scan</b><span>One code per person</span></li>
+        <li id="step1"><b>Fingers on</b><span>Fingertip over the back camera</span></li>
+        <li id="step2"><b>Breathe together</b><span>In as the circle grows, out as it shrinks</span></li>
+        <li id="step3"><b>In sync</b><span>Your hearts meet in the middle</span></li>
+      </ol>
+      <div id="coach" role="status" aria-live="polite"></div>
+      <div class="sync-meter">
+        <div class="sync-head"><span>Synchrony</span><b class="bondpct" id="bond">0%</b></div>
+        <div class="meter" id="meter"><div class="bar"><div class="fill" id="fill"></div></div></div>
+        <div id="milestone" aria-live="polite"></div>
       </div>
-      <div class="practice-guide">
-    <div class="orb" aria-label="Heart synchrony"><div id="breathring"></div><span class="orb-label">Synchrony</span><div class="bondpct" id="bond">0%</div></div>
-    <div id="breathtext"></div>
-    <div id="warm"><div id="warmfill"></div></div>
-    <div id="coach"></div>
-    <div class="meter" id="meter"><div class="bar"><div class="fill" id="fill"></div></div></div>
-    <div id="milestone"></div>
-    <div class="parts hidden" id="parts">
-      <span>tempo</span><div class="bar"><div class="fill" id="fillTempo"></div></div>
-      <span>breath</span><div class="bar"><div class="fill breath" id="fillBreath"></div></div>
-    </div>
-    <div class="debug hidden" id="debug"></div>
-
+      <div id="warm"><div id="warmfill"></div></div>
+      <div class="parts hidden" id="parts">
+        <span>tempo</span><div class="bar"><div class="fill" id="fillTempo"></div></div>
+        <span>breath</span><div class="bar"><div class="fill breath" id="fillBreath"></div></div>
       </div>
+      <div class="debug hidden" id="debug"></div>
       <a id="demo" class="demo" href="?sim=1">Try a demo</a>
     </div>
     <div class="visual">
       <div class="visual-head"><span id="sessionMode">Shared pulse</span><span id="connectionCount">0 of 2 connected</span></div>
-<div class="stage"><div class="side left">
-  <div class="heart-orbit"><div class="heart idle" id="heartA" aria-hidden="true"><img class="heart-art" src="heart-dots.webp" alt=""></div></div>
-  <div class="label">Heart A</div><div class="reading"><span class="bpm" id="bpmA">--</span> <small>BPM</small></div>
-  <div class="status" id="statusA">Scan to join</div>
-  <div class="dots" id="dotsA" aria-label="Recent breaths"></div><div class="pop" id="popA">Nice breath</div>
-</div><div class="side right">
-  <div class="heart-orbit"><div class="heart idle" id="heartB" aria-hidden="true"><img class="heart-art" src="heart-dots.webp" alt=""></div></div>
-  <div class="label">Heart B</div><div class="reading"><span class="bpm" id="bpmB">--</span> <small>BPM</small></div>
-  <div class="status" id="statusB">Scan to join</div>
-  <div class="dots" id="dotsB" aria-label="Recent breaths"></div><div class="pop" id="popB">Nice breath</div>
-</div></div>
+      <div class="stage">
+        <div class="field">
+          <div id="breathring" aria-hidden="true"></div>
+          <div id="breathtext" aria-live="off"></div>
+          <div class="heart-slot a"><div class="heart idle" id="heartA" aria-hidden="true"><img class="heart-art" src="heart-dots.webp" alt=""></div></div>
+          <div class="heart-slot b"><div class="heart idle" id="heartB" aria-hidden="true"><img class="heart-art" src="heart-dots.webp" alt=""></div></div>
+          <div id="flood">In sync</div>
+        </div>
+        <div class="people">
+          <div class="person">
+            <div class="label">Heart A</div><div class="reading"><span class="bpm" id="bpmA">--</span> <small>BPM</small></div>
+            <div class="status" id="statusA">Scan to join</div>
+            <div class="dots" id="dotsA" aria-label="Recent breaths, heart A"></div><div class="pop" id="popA">Nice breath</div>
+            <a class="join" href="phone?p=A"><div class="qr" id="qrA" role="img" aria-label="QR code to join as heart A"></div><span>Scan to join as A</span></a>
+          </div>
+          <div class="person">
+            <div class="label">Heart B</div><div class="reading"><span class="bpm" id="bpmB">--</span> <small>BPM</small></div>
+            <div class="status" id="statusB">Scan to join</div>
+            <div class="dots" id="dotsB" aria-label="Recent breaths, heart B"></div><div class="pop" id="popB">Nice breath</div>
+            <a class="join" href="phone?p=B"><div class="qr" id="qrB" role="img" aria-label="QR code to join as heart B"></div><span>Scan to join as B</span></a>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
   <section class="practice-tools" aria-label="Practice controls">
     <button id="guideToggle">Breathing guide</button><button id="soundToggle">Heartbeat sound</button><button id="rhythmToggle">Rhythm details</button>
   </section>
-  <dialog id="pairing" aria-labelledby="pairTitle">
-    <form method="dialog"><button aria-label="Close" class="close">×</button></form>
-    <h2 id="pairTitle">Connect your phones</h2>
-    <p>Each person scans a different code. On a phone, tap a code to join directly.</p>
-<div class="join-row"><a class="join" href="phone?p=A"><div class="qr" id="qrA" aria-label="QR code for heart A"></div><span>Join as A ↗</span></a><a class="join" href="phone?p=B"><div class="qr" id="qrB" aria-label="QR code for heart B"></div><span>Join as B ↗</span></a></div>
-    <p id="pairStatus" role="status"></p>
-  </dialog>
   <dialog id="appearance" aria-labelledby="appearanceTitle">
     <form method="dialog"><button aria-label="Close" class="close">×</button></form>
     <h2 id="appearanceTitle">Heart appearance</h2>
@@ -92,7 +98,7 @@
     <canvas id="dial"></canvas>
   </div>
 </div>
-</main><div id="flood">IN SYNC</div>
+</main>
 <div id="hint" style="display:none">G breathing guide · [ ] slower/faster · M sound · R reset · N mark round · T rhythm panel · D debug · F fullscreen</div>
 <script src="vendor/qrcode.js"></script>
 <script src="bond.js"></script>

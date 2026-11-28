@@ -183,9 +183,9 @@
       per.A = per.B = 'Get ready to breathe with the circle';
     } else if (meter.flooded) {
       stage = 3;
-      main = 'IN SYNC ❤ Your hearts are moving together';
+      main = 'In sync. Your hearts are beating as one.';
       sub = 'Keep breathing together to stay here.';
-      per.A = per.B = 'IN SYNC ❤ Keep breathing together';
+      per.A = per.B = 'In sync ❤ Keep breathing together';
     } else if (L.breath === null && (L.spanMs || 0) < minSpan) {
       stage = 2;
       const left = Math.max(1, Math.ceil((minSpan - (L.spanMs || 0)) / 1000));
@@ -236,8 +236,6 @@
     const paired = connected === 2;
     document.body.classList.toggle('practicing', paired);
     $('connectionCount').textContent = sim ? 'Simulated beats' : connected + ' of 2 connected';
-    $('pairStatus').textContent = connected === 1 ? 'One phone connected. Waiting for the second.' : '';
-    if (paired && $('pairing').open) $('pairing').close();
     $('rhythmToggle').setAttribute('aria-pressed', showRhythm);
     $('guideToggle').setAttribute('aria-pressed', guide.on);
     $('soundToggle').setAttribute('aria-pressed', soundOn);
@@ -246,8 +244,9 @@
       $('bpm' + k).toggleAttribute('data-empty', !live(k) || !p.bpm);
       $('bpm' + k).textContent = live(k) && p.bpm ? Math.round(p.bpm) : '--';
       $('qr' + k).classList.toggle('hidden', p.present);
+      $('heart' + k).classList.toggle('waiting', !live(k));
       $('status' + k).textContent =
-        !p.present ? 'Waiting for phone' :
+        !p.present ? '' :
         !p.finger ? 'place finger on camera' :
         !live(k) ? 'finding pulse…' :
         p.quality < 0.4 ? 'hold still' : '';
@@ -256,7 +255,15 @@
     const pct = c.pct;
     $('bond').textContent = pct + '%';
     $('fill').style.width = pct + '%';
+    // the hearts drift towards each other as the bond grows, and merge into one when in sync
     document.documentElement.style.setProperty('--pull', Math.max(0, Math.min(1, meter.bond)).toFixed(3));
+    document.body.classList.toggle('synced', meter.flooded);
+    for (let i = 0; i < 4; i++) {
+      const li = $('step' + i);
+      const at = c.stage; // 0 scan, 1 fingers on, 2 breathe together, 3 in sync
+      li.className = i < at || (at === 3 && i === 3) ? 'done' : i === at ? 'now' : '';
+      if (i === at) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+    }
     $('coach').innerHTML = esc(c.main) + (c.sub ? `<small>${esc(c.sub)}</small>` : '');
     const warming = c.stage === 2 && guide.on && meter.last.breath === null && (meter.last.spanMs || 0) < meter.opts.minOverlapMs;
     $('warm').classList.toggle('on', warming);
@@ -312,7 +319,7 @@
     if (guide.on) {
       const ph = breathPhase(guide, net.serverNow());
       ring.style.transform = `scale(${(0.62 + 0.38 * ph.size).toFixed(3)})`;
-      $('breathtext').textContent = ph.inhale ? 'breathe in…' : 'breathe out…';
+      $('breathtext').textContent = ph.inhale ? 'breathe in' : 'breathe out';
     } else $('breathtext').textContent = '';
     requestAnimationFrame(animateGuide);
   })();
@@ -489,7 +496,6 @@
   }
   $('guideToggle').addEventListener('click', toggleGuide);
   $('soundToggle').addEventListener('click', toggleSound);
-  $('joinOpen').onclick = () => $('pairing').showModal();
   $('appearanceOpen').onclick = () => $('appearance').showModal();
   $('rhythmToggle').onclick = () => { showRhythm = !showRhythm; render(); };
   const demoUrl = new URL(location.href);

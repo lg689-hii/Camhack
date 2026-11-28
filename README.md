@@ -35,11 +35,11 @@ That one command:
 Leave it running and press Ctrl+C to stop. Recordings go to `recordings/`.
 
 ### Using it
-1. Open the big screen (`…/display`). The QR codes point to whatever address it was opened on.
+1. Open the big screen (`…/display`). A QR code sits under each heart until that phone joins (on a phone, tap it instead). The codes point to whatever address the screen was opened on.
 2. Each person scans their QR code (A or B), presses **Start** and covers the **back camera and torch** with a fingertip, pressing lightly and holding still.
 3. No torch (likely on iPhone)? Tap **"No torch? Use front camera + screen light"** and cover the front camera instead. Weak signal on a phone with several rear lenses? Tap **"Switch camera"** until you're on the lens next to the torch.
-4. The big screen walks you through three steps: **1 · Fingers on**, **2 · Breathe together**, **3 · In sync**. Once both hearts are beating for 3 s, the breathing guide starts by itself. Breathe in as the circle grows and out as it shrinks.
-5. After the first ~10 s ("Tuning in…"), you get feedback on every breath. A **green dot** under your heart (and on your phone) means your heart rate followed that breath. The line under the circle says what to do next, or why the bond isn't moving. The meter has milestones (closer, halfway, almost, in sync), and the hearts move towards each other as the bond grows.
+4. The step list on the left walks you through **Scan**, **Fingers on**, **Breathe together** and **In sync**. Each heart lights up once its pulse is found. Once both hearts are beating for 3 s, the breathing guide starts by itself. Breathe in as the circle grows and out as it shrinks.
+5. After the first ~10 s ("Tuning in…"), you get feedback on every breath. A **green dot** under your heart (and on your phone) means your heart rate followed that breath. The line under the circle says what to do next, or why the bond isn't moving. The meter has milestones (closer, halfway, almost, in sync), and the hearts drift towards each other as the bond grows. At **In sync** they merge into one heart inside the breathing circle.
 
 The phone page first shows how to hold the finger. Then it shows the live camera view in a circle: it should glow evenly red when the finger is right. The ring around it fills blue while the pulse is being found, then turns green (good signal) or amber (unsteady). Below that are tips for what's wrong, worked out from what the camera sees: lens only partly covered, too dark (pressing too hard, or no light), too bright, finger moving, pulse too faint, cold fingers. A live waveform with beat markers sits underneath, and "Technical details" has the debug numbers.
 
