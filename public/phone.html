@@ -73,8 +73,9 @@
   .small { font-size: 12px; font-family: ui-monospace, monospace; line-height: 1.5; }
   #grab { display: none; }
 </style>
+<link rel="stylesheet" href="meditation.css">
 </head>
-<body>
+<body class="handset">
 <main>
   <header>
     <h1>Heart Sync</h1>
@@ -116,7 +117,7 @@
     <div id="lens"><video id="video" playsinline muted autoplay></video></div>
     <div id="readout">
       <span id="bpm">--</span>
-      <svg id="heart" viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M12 21s-7.5-4.6-10-9.3C.4 8.3 2.4 4 6.2 4c2.2 0 3.6 1.2 4.4 2.4C11.4 5.2 12.8 4 15 4c3.8 0 5.8 4.3 4.2 7.7C19.5 16.4 12 21 12 21z"></path></svg>
+      <span id="heart"><img class="heart-art" src="heart-filament.webp" alt=""></span>
     </div>
     <div id="bpmunit">BPM</div>
   </div>
@@ -137,9 +138,23 @@
   <div id="camname" class="small"></div>
   <details><summary>Technical details</summary><div id="debug" class="small"></div></details>
   <canvas id="grab" width="40" height="30"></canvas>
+<details class="phone-appearance"><summary>Heart appearance</summary><div class="appearance-controls">
+  <fieldset><legend>Heart style</legend><div class="choices">
+    <button type="button" data-style="filament"><span aria-hidden="true">◎</span> Filament</button>
+    <button type="button" data-style="crystal"><span aria-hidden="true">◇</span> Crystal</button>
+  </div></fieldset>
+  <fieldset><legend>Heart colour</legend><div class="swatches">
+    <button type="button" data-colour="amber" aria-label="Amber" title="Amber" style="--swatch:#efad67"></button>
+    <button type="button" data-colour="rose" aria-label="Rose" title="Rose" style="--swatch:#e58ea0"></button>
+    <button type="button" data-colour="lilac" aria-label="Lilac" title="Lilac" style="--swatch:#b59ae5"></button>
+    <button type="button" data-colour="aqua" aria-label="Aqua" title="Aqua" style="--swatch:#87c9d1"></button>
+    <button type="button" data-colour="sage" aria-label="Sage" title="Sage" style="--swatch:#9ec6a1"></button>
+  </div></fieldset>
+</div></details>
 </main>
 <script src="ppg.js"></script>
 <script src="net.js"></script>
+<script src="appearance.js"></script>
 <script src="phone.js"></script>
 </body>
 </html>
