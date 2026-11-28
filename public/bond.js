@@ -344,9 +344,9 @@
   // Difficulty: how high the bond must get, how fast it can rise, and how long
   // it must stay "in sync" before the round is won (holdMs).
   const LEVELS = {
-    gentle: { label: 'Gentle', on: 0.85, off: 0.75, rate: 0.15, holdMs: 12000, cFull: 0.75 },
-    normal: { label: 'Normal', on: 0.9, off: 0.8, rate: 0.1, holdMs: 15000, cFull: 0.8 },
-    deep:   { label: 'Deep',   on: 0.9, off: 0.82, rate: 0.07, holdMs: 25000, cFull: 0.85 },
+    gentle: { label: 'Gentle', on: 0.85, off: 0.75, rate: 0.15, holdMs: 6000, cFull: 0.75 },
+    normal: { label: 'Normal', on: 0.9, off: 0.8, rate: 0.1, holdMs: 8000, cFull: 0.8 },
+    deep:   { label: 'Deep',   on: 0.9, off: 0.82, rate: 0.07, holdMs: 12000, cFull: 0.85 },
   };
   const levelOpts = (name) => { const l = LEVELS[name] || LEVELS.normal; const { label, ...o } = l; return o; };
 
@@ -365,7 +365,7 @@
       this.on = opts.on ?? 0.9;        // flood turns on at this bond
       this.off = opts.off ?? 0.8;      // ... and off below this one
       this.fade = opts.fade ?? 0.93;   // per 250 ms while a heart is quiet
-      this.holdMs = opts.holdMs ?? 15000;
+      this.holdMs = opts.holdMs ?? 8000;
       this.keepMs = Math.max(40000, this.opts.windowMs + 10000);
       this.reset();
     }

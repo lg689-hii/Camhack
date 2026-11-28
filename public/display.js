@@ -12,7 +12,7 @@
 //   debug=1       show the numbers (also key D)
 //   rhythm=0      hide the bottom panel that pictures rate match and phase lock (also key T)
 //
-//   level=gentle|normal|deep   difficulty (also the Level button / key L); hold=15   seconds to hold "in sync" to win
+//   level=gentle|normal|deep   difficulty (also the Level button / key L); hold=8    seconds to hold "in sync" to win
 // Keys: G guide on/off · [ ] guide slower/faster · L level · M sound · R reset bond · T rhythm panel
 //       N mark a new round in the recording · D debug · F fullscreen
 (function () {

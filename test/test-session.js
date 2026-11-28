@@ -10,7 +10,7 @@ function check(name, ok, info = '') { console.log(`${ok ? 'PASS' : 'FAIL'}  ${na
 {
   const m = new Bond.BondMeter(Bond.levelOpts('normal'));
   m.bond = 0.95; m._flood();
-  for (let t = 0; t < 14000; t += 250) m.tick(true, true, 250);
+  for (let t = 0; t < 7500; t += 250) m.tick(true, true, 250);
   check('hold: not won before holdMs', !m.won && m.hold > 0.9, `hold ${m.hold.toFixed(2)}`);
   for (let t = 0; t < 1000; t += 250) m.tick(true, true, 250);
   check('hold: won after holdMs in sync', m.won);
@@ -18,10 +18,10 @@ function check(name, ok, info = '') { console.log(`${ok ? 'PASS' : 'FAIL'}  ${na
 {
   const m = new Bond.BondMeter(Bond.levelOpts('normal'));
   m.bond = 0.95; m._flood();
-  for (let t = 0; t < 10000; t += 250) m.tick(true, true, 250);
+  for (let t = 0; t < 6000; t += 250) m.tick(true, true, 250);
   m.bond = 0.5; m._flood();
-  for (let t = 0; t < 2000; t += 250) m.tick(true, true, 250);
-  check('hold: dropping out drains the ring twice as fast', Math.abs(m.held - 6000) < 1, `held ${m.held} ms`);
+  for (let t = 0; t < 1000; t += 250) m.tick(true, true, 250);
+  check('hold: dropping out drains the ring twice as fast', Math.abs(m.held - 4000) < 1, `held ${m.held} ms`);
 }
 {
   const levels = Object.values(Bond.LEVELS);

@@ -505,7 +505,7 @@
     const pct = Math.round(Math.max(0, Math.min(1, S.bond || 0)) * 100);
     // in sync: the ring shows how long you've held it (hold to win)
     const holding = S.flooded && !S.finale;
-    $('duoPct').textContent = S.finale ? '❤' : holding ? `${Math.max(1, Math.ceil(((S.holdMs || 15000) * (1 - (S.hold || 0))) / 1000))} s` : pct + '%';
+    $('duoPct').textContent = S.finale ? '❤' : holding ? `${Math.max(1, Math.ceil(((S.holdMs || 8000) * (1 - (S.hold || 0))) / 1000))} s` : pct + '%';
     $('duoPctLabel').textContent = holding ? 'hold it' : 'sync';
     $('duoArc').style.strokeDashoffset = (276.46 * (1 - (S.finale ? 1 : holding ? S.hold || 0 : pct / 100))).toFixed(1);
     $('duoArc').classList.toggle('hold', holding);
