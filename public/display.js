@@ -232,14 +232,22 @@
   }
 
   function render() {
+    const connected = Number(P.A.present) + Number(P.B.present);
+    const paired = connected === 2;
+    document.body.classList.toggle('practicing', paired);
+    $('connectionCount').textContent = sim ? 'Simulated beats' : connected + ' of 2 connected';
+    $('pairStatus').textContent = connected === 1 ? 'One phone connected. Waiting for the second.' : '';
+    if (paired && $('pairing').open) $('pairing').close();
+    $('rhythmToggle').setAttribute('aria-pressed', showRhythm);
     $('guideToggle').setAttribute('aria-pressed', guide.on);
     $('soundToggle').setAttribute('aria-pressed', soundOn);
     for (const k of ['A', 'B']) {
       const p = P[k];
+      $('bpm' + k).toggleAttribute('data-empty', !live(k) || !p.bpm);
       $('bpm' + k).textContent = live(k) && p.bpm ? Math.round(p.bpm) : '--';
       $('qr' + k).classList.toggle('hidden', p.present);
       $('status' + k).textContent =
-        !p.present ? 'scan to join' :
+        !p.present ? 'Waiting for phone' :
         !p.finger ? 'place finger on camera' :
         !live(k) ? 'finding pulse…' :
         p.quality < 0.4 ? 'hold still' : '';
@@ -250,9 +258,6 @@
     $('fill').style.width = pct + '%';
     document.documentElement.style.setProperty('--pull', Math.max(0, Math.min(1, meter.bond)).toFixed(3));
     $('coach').innerHTML = esc(c.main) + (c.sub ? `<small>${esc(c.sub)}</small>` : '');
-    $('step1').className = c.stage >= 2 ? 'done' : 'now';
-    $('step2').className = c.stage === 3 ? 'done' : c.stage === 2 ? 'now' : '';
-    $('step3').className = c.stage === 3 ? 'done' : '';
     const warming = c.stage === 2 && guide.on && meter.last.breath === null && (meter.last.spanMs || 0) < meter.opts.minOverlapMs;
     $('warm').classList.toggle('on', warming);
     $('warmfill').style.width = (Math.min(1, (meter.last.spanMs || 0) / meter.opts.minOverlapMs) * 100) + '%';
@@ -319,7 +324,7 @@
   //  * phase dial: A's heartbeat is one lap of the dial (A beats at the top).
   //    Each of B's recent beats is a dot where A was in its lap at that moment.
   //    Dots bunched together = locked in step (PLV high); spread out = drifting.
-  let showRhythm = params.get('rhythm') !== '0';
+  let showRhythm = params.get('rhythm') === '1';
   const COL = { A: '#ff4f81', B: '#b18cff', ok: '#4cd18a', grid: 'rgba(255,255,255,0.12)', text: 'rgba(255,255,255,0.6)' };
   function canvasCtx(id) {
     const c = $(id), r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
@@ -484,6 +489,9 @@
   }
   $('guideToggle').addEventListener('click', toggleGuide);
   $('soundToggle').addEventListener('click', toggleSound);
+  $('joinOpen').onclick = () => $('pairing').showModal();
+  $('appearanceOpen').onclick = () => $('appearance').showModal();
+  $('rhythmToggle').onclick = () => { showRhythm = !showRhythm; render(); };
   const demoUrl = new URL(location.href);
   if (sim) {
     demoUrl.searchParams.delete('sim');
@@ -494,6 +502,7 @@
 
   // ---- keyboard
   document.addEventListener('keydown', (e) => {
+    if (document.querySelector('dialog[open]') || e.ctrlKey || e.altKey || e.metaKey) return;
     const k = e.key.toLowerCase();
     if (k === 'g') toggleGuide();
     else if (k === '[') setGuide(true, guide.rate - 1);

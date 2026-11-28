@@ -1,6 +1,6 @@
 // Store visual preferences on this device. Camera and session data stay separate.
 (() => {
-  for (const [setting, fallback] of [['style', 'filament'], ['colour', 'amber']]) {
+  for (const [setting, fallback] of [['style', 'dots'], ['colour', 'amber']]) {
     const buttons = [...document.querySelectorAll('[data-' + setting + ']')];
     const key = 'heart-sync-' + setting;
     function apply(value) {

@@ -79,10 +79,11 @@
 <main>
   <header>
     <h1>Heart Sync</h1>
-    <div class="seg"><button id="pA">Player A</button><button id="pB">Player B</button></div>
+    <div class="seg"><button id="pA">Heart A</button><button id="pB">Heart B</button></div>
   </header>
 
   <section id="howto">
+    <h2>Find your pulse</h2>
     <!-- the back of a phone: a fingertip resting over the camera lens and the torch -->
     <svg viewBox="20 0 200 230" aria-label="Fingertip covering the back camera and torch">
       <rect x="40" y="8" width="120" height="214" rx="22" fill="#1d1f25" stroke="#5a5f6b" stroke-width="3"/>
@@ -100,14 +101,13 @@
       <path d="M165 36 L94 44 M165 66 L108 61" stroke="#a9adb8" stroke-width="1.2"/>
     </svg>
     <ol>
-      <li>Rest your hand and phone on a table or your knee.</li>
-      <li>Cover the <b>back camera and the torch</b> with the soft pad of your fingertip.</li>
-      <li>Touch <b>lightly</b>, don't squeeze. The circle should glow evenly red.</li>
+      <li>Rest your phone and hand comfortably.</li>
+      <li>Gently cover the <b>back camera and torch</b> with a fingertip.</li>
       <li>Hold still for about 10 seconds while we find your pulse.</li>
     </ol>
   </section>
 
-  <button id="start" class="big">Start</button>
+  <button id="start" class="big">Start camera</button>
 
   <div id="viewer">
     <svg id="ring" viewBox="0 0 100 100" aria-hidden="true">
@@ -117,7 +117,7 @@
     <div id="lens"><video id="video" playsinline muted autoplay></video></div>
     <div id="readout">
       <span id="bpm">--</span>
-      <span id="heart"><img class="heart-art" src="heart-filament.webp" alt=""></span>
+      <span id="heart"><img class="heart-art" src="heart-dots.webp" alt=""></span>
     </div>
     <div id="bpmunit">BPM</div>
   </div>
@@ -140,8 +140,9 @@
   <canvas id="grab" width="40" height="30"></canvas>
 <details class="phone-appearance"><summary>Heart appearance</summary><div class="appearance-controls">
   <fieldset><legend>Heart style</legend><div class="choices">
-    <button type="button" data-style="filament"><span aria-hidden="true">◎</span> Filament</button>
-    <button type="button" data-style="crystal"><span aria-hidden="true">◇</span> Crystal</button>
+    <button type="button" data-style="dots">Dots</button>
+    <button type="button" data-style="filament">Filament</button>
+    <button type="button" data-style="crystal">Crystal</button>
   </div></fieldset>
   <fieldset><legend>Heart colour</legend><div class="swatches">
     <button type="button" data-colour="amber" aria-label="Amber" title="Amber" style="--swatch:#efad67"></button>
