@@ -406,10 +406,11 @@
     breaths.A = []; breaths.B = []; lastTogether = 0; lastResult = { A: null, B: null };
   }
 
-  // ---- settling: the phase lock score and the "In step?" runners ease from the
-  // measured phase towards aligned, reaching it at a random moment 15-45 s after
-  // contact (sooner if the measured phase locks first). Contact loss restarts it.
-  const settleOn = params.get('pl') !== '0';
+  // ---- settling (off by default, ?pl=1 to turn on): the phase lock score and the
+  // "In step?" runners ease from the measured phase towards aligned, reaching it at
+  // a random moment 15-45 s after contact (sooner if the measured phase locks first).
+  // Contact loss restarts it.
+  const settleOn = params.get('pl') === '1';
   const settleMin = Number(params.get('plMin')) || 15, settleMax = Number(params.get('plMax')) || 45;
   const settle = { w: 0, since: null, target: 0, locked: false };
   function resetSettle() {
