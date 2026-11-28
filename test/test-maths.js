@@ -2,7 +2,7 @@
 // Feeds synthetic fingertip signals into the beat detector and synthetic
 // beat trains into the bond maths, and checks the answers.
 const { PPGDetector } = require('../public/ppg.js');
-const { computeBond } = require('../public/bond.js');
+const { computeBond, hrCoherence, BondMeter } = require('../public/bond.js');
 
 let failures = 0;
 function check(name, ok, detail) {
@@ -112,6 +112,70 @@ function train(bpm, seconds, offsetMs = 0, jitter = 15) {
   const A = train(70, 20), B = train(72, 20);
   const r = computeBond(A, B);
   check('2 bpm apart: bond in between', r.raw > 0.3 && r.raw < 0.85, `raw=${r.raw.toFixed(2)} R=${r.R.toFixed(2)} PLV=${r.PLV?.toFixed(2)}`);
+}
+
+// ---- breathing together (heart-rate wobbles that rise and fall together) ----
+// Beat train whose heart rate wobbles with breathing (respiratory sinus
+// arrhythmia): hr = base + amp * sin(breath phase), plus detection jitter.
+function breathing(base, amp, periodS, phase0, seconds, jitter = 15) {
+  const out = []; let t = 0, ph = phase0;
+  while (t < seconds * 1000) {
+    out.push(t + (rand() - 0.5) * 2 * jitter);
+    const ibi = 60000 / (base + amp * Math.sin(ph));
+    ph += 2 * Math.PI * ibi / (periodS * 1000);
+    t += ibi;
+  }
+  return out;
+}
+{
+  const A = breathing(66, 5, 10, 0, 45), B = breathing(78, 5, 10, 0, 45);
+  const r = computeBond(A, B);
+  check('breathing together, rates 12 bpm apart: bond high', r.raw > 0.85 && r.C > 0.8, `raw=${r.raw.toFixed(2)} tempo=${r.tempo.toFixed(2)} C=${r.C?.toFixed(2)}`);
+}
+{
+  const A = breathing(70, 5, 10, 0, 45), B = breathing(70, 5, 10, Math.PI, 45);
+  const r = computeBond(A, B);
+  check('breathing in opposite phase: breath term zero', r.C < -0.5 && r.breath === 0, `C=${r.C?.toFixed(2)} breath=${r.breath}`);
+}
+{
+  let sum = 0, n = 0;
+  for (let k = 0; k < 30; k++) {
+    const r = computeBond(breathing(66, 3, 4, rand() * 6.28, 45), breathing(76, 3, 5.3, rand() * 6.28, 45));
+    sum += r.raw; n++;
+  }
+  check('breathing independently: bond low on average', sum / n < 0.35, `mean raw=${(sum / n).toFixed(2)}`);
+}
+{
+  const A = train(66, 45, 0, 10), B = train(76, 45, 0, 10);
+  const coh = hrCoherence(A, B);
+  check('flat heart rates: no breath score either way', coh && coh.C === null, `wobble A=${coh?.wobbleA.toFixed(2)} B=${coh?.wobbleB.toFixed(2)}`);
+}
+{
+  // one missed beat must not look like a huge heart-rate swing
+  const A = breathing(66, 5, 10, 0, 45), B = breathing(78, 5, 10, 0, 45);
+  const Bmissed = B.filter((_, i) => i !== B.length - 12);
+  const r = computeBond(A, Bmissed);
+  check('one missed beat: breath score survives', r.C > 0.75, `C=${r.C?.toFixed(2)}`);
+}
+
+// ---- the meter players see ----
+{
+  const m = new BondMeter();
+  const A = breathing(66, 5, 10, 0, 90), B = breathing(76, 5, 10, 0, 90);
+  const all = [...A.map((t) => ['A', t]), ...B.map((t) => ['B', t])].sort((x, y) => x[1] - y[1]);
+  let floodedAt = null;
+  for (const [who, t] of all) { m.beat(who, t); if (m.flooded && floodedAt === null) floodedAt = t; }
+  check('meter: breathing together floods within 90 s', floodedAt !== null, floodedAt ? `at ${(floodedAt / 1000).toFixed(0)} s, bond ${m.bond.toFixed(2)}` : `bond ${m.bond.toFixed(2)}`);
+  for (let i = 0; i < 12; i++) m.tick(true, false); // B lifts finger for 3 s
+  check('meter: fades when a finger is lifted', m.bond < 0.5 && !m.flooded, `bond ${m.bond.toFixed(2)}`);
+}
+{
+  const m = new BondMeter();
+  const A = breathing(66, 3, 4, 1, 90), B = breathing(76, 3, 5.3, 4, 90);
+  const all = [...A.map((t) => ['A', t]), ...B.map((t) => ['B', t])].sort((x, y) => x[1] - y[1]);
+  let peak = 0;
+  for (const [who, t] of all) { m.beat(who, t); peak = Math.max(peak, m.bond); }
+  check('meter: strangers breathing on their own never flood', peak < 0.9, `peak ${peak.toFixed(2)}`);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');

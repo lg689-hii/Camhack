@@ -2,7 +2,7 @@
 
 **CamHack 2026 · theme: "out of sync"**
 
-Two people press a fingertip to their own phone's camera. The phone reads their pulse from tiny changes in colour as blood flows (photoplethysmography). A big screen shows two hearts, one per person, pumping on each real beat. The people try to bring their hearts into sync. The "bond" between them grows as they do, and at 90% the screen floods red.
+Two people press a fingertip to their own phone's camera. The phone reads their pulse from tiny changes in colour as blood flows (photoplethysmography). A big screen shows two hearts, one per person, pumping on each real beat. The people try to bring their hearts into sync, mainly by breathing together with an on-screen guide. The "bond" between them grows as they do, and at 90% the screen floods red.
 
 Edit this file freely; it's the source of truth for what we build.
 
@@ -26,14 +26,16 @@ Edit this file freely; it's the source of truth for what we build.
 ### Files
 | File | What it does |
 |---|---|
-| `server.js` | Static files, WebSocket relay, clock-sync replies, `/qr.svg` join codes |
+| `server.js` | Static files, WebSocket relay, clock-sync replies, `/qr.svg` join codes, breathing-guide relay, session recording |
 | `public/ppg.js` | Signal processing: brightness samples → beats, bpm, quality |
-| `public/phone.html` / `phone.js` | Camera, torch, finger detection, debug waveform, sends beats |
-| `public/net.js` | WebSocket with auto-reconnect, plus clock sync with the server |
-| `public/display.html` / `display.js` | Two hearts, bpm, QR codes, bond meter, red flood; `?sim=1` fakes two players |
-| `public/bond.js` | Sync maths |
+| `public/phone.html` / `phone.js` | Camera, torch, finger detection, debug waveform, breathing guide; sends beats and raw samples |
+| `public/net.js` | WebSocket with auto-reconnect, clock sync with the server, shared breathing-guide clock |
+| `public/display.html` / `display.js` | Two hearts, bpm, QR codes, bond meter (tempo + breath), breathing circle, sound, red flood; `?sim=1` fakes two players |
+| `public/bond.js` | Sync maths, plus the `BondMeter` that the display and the analysis tool share |
 | `test/test-maths.js` | Tests `ppg.js` and `bond.js` on synthetic signals |
-| `tools/sim-phone.js` | A fake phone, for testing the screen without fingers |
+| `tools/sim-phone.js` | A fake phone that breathes, and follows the guide, for testing without fingers |
+| `tools/analyse.js` | Re-runs the bond (and the beat detector) over a recording with any settings |
+| `tools/replay.js` | Plays a recording back into the big screen |
 
 ### How the pulse is detected (`ppg.js`)
 1. Average the red and green channels of each camera frame (about 30 fps). Use whichever channel is cleaner.
@@ -44,10 +46,23 @@ Edit this file freely; it's the source of truth for what we build.
 6. bpm = median of the last 5 intervals. Quality = how regular those intervals are.
 
 ### Bond maths (`bond.js`)
+There are two ways to be in sync, and the bond takes whichever is stronger.
+
+**Tempo:** the hearts beat at the same rate, ideally in step.
 - **Rate match:** R = exp(−|f_A − f_B| / 4 bpm)
 - **Phase lock:** PLV = |mean of e^{iφ}|, where φ is A's position within its own beat (0 to 2π) at each of B's beats.
-- **raw** = 0.6·R + 0.4·PLV. The displayed bond moves 15% of the way to the raw value on each beat.
+- tempo = 0.6·R + 0.4·PLV
+
+**Breath:** the heart rates rise and fall *together*.
+- Heart rate speeds up on every in-breath and slows on every out-breath (respiratory sinus arrhythmia). Two people breathing together get matching wobbles in heart rate, even if their resting rates are far apart.
+- C = correlation of the two heart-rate curves over the last 30 s. Each curve is resampled at 4 Hz with its slow trend removed, and missed or extra beats are dropped. C needs at least 15 s of shared data and a wobble of at least 0.7 bpm on both sides; otherwise there's no breath score.
+- breath = clamp(C / 0.85, 0, 1)
+
+**raw** = max(tempo, breath). The displayed bond moves 15% of the way to the raw value on each beat.
 - The bond fades if a heart goes quiet for 3 s. The red flood turns on at ≥ 90% and off below 80%.
+- Every number above can be changed from the display URL (`?sigma=6&cFull=0.8…`) or in `tools/analyse.js`.
+
+**Why two paths?** With tempo alone, the score is set almost entirely by the two *resting* heart rates, which people can't really change. Simulated pairs breathing perfectly together scored 97% when their resting rates matched, 44% at 4 bpm apart and 13% at 10 bpm apart. Most pairs could never win. The breath path makes "breathe together" the way to win, and the guide gives people something to do. On synthetic data, pairs breathing together reach "IN SYNC" in about 20–30 s whatever their resting rates. Pairs breathing on their own average about 0.15. **This still has to be checked on real people** (see the test protocol).
 - **Clock sync:** each phone estimates its clock offset from the server as server time − round-trip midpoint, keeping the fastest of the last 10 pings. Beat times are sent in server time, so both phones' beats are directly comparable.
 
 ### Draft test protocol (on the day, in the hall)
@@ -55,12 +70,19 @@ Edit this file freely; it's the source of truth for what we build.
 2. **Phone check:** open the phone page on each phone. Does the torch turn on? Is the waveform clean and regular?
 3. **Accuracy:** count your wrist pulse for 15 s × 4. The phone's bpm should be within about 5 bpm.
 4. **Relay:** scan both QR codes. Do both hearts pump in time with the flashes on the phones?
-5. **Bond:** breathe together for 2 minutes, and the bond should climb. Then one person does star jumps, and the bond should collapse.
+5. **Bond:** press **N** to start a round before each of these, so the recording is split:
+   - **Baseline:** 1 minute, both just sitting, no guide. The bond should stay low.
+   - **Together:** press **G** and both breathe with the guide for 2 minutes. The bond should climb. Watch the "breath" bar and C in the debug line.
+   - **Apart:** one person follows the guide, the other breathes at their own pace. The bond should stay low.
+   - **Break it:** one person does star jumps. The bond should collapse.
+6. **Tune:** afterwards, run `npm run analyse -- recordings/<file>.jsonl` and try settings (`--cFull`, `--window`, `--on`) until the together rounds flood and the others don't. Put the winners in the display URL or in `DEFAULTS` in `bond.js`. `--redetect` re-runs the beat detector on the raw camera data, to tune `ppg.js` without more finger time.
 
 ### Known risks
 - **iPhone torch:** a web page may not be able to turn the torch on in Safari. Fallback button: front camera plus a bright white screen as the light source.
 - **Signal quality:** pressing too hard or moving ruins the signal. The page shows "hold still / press lightly".
-- **Tuning:** 90% must be reachable with real effort (breathing together) but not by accident.
+- **Tuning:** 90% must be reachable with real effort (breathing together) but not by accident. Every session is recorded, so tuning can happen offline with `tools/analyse.js`.
+- **Real heart-rate wobble may be small:** if someone's heart rate barely changes with breathing, the breath score stays empty. Slower breathing (about 6 per minute, the guide's default) makes the wobble much bigger. Lower `minWobble` if needed.
+- **Chance syncs:** two short breathing rhythms can line up by luck for a few breaths. The 30 s window and the slow meter guard against this. Check the "apart" rounds in the recordings.
 
 ---
 
@@ -69,11 +91,11 @@ Edit this file freely; it's the source of truth for what we build.
 **Goal:** clean, delightful, demo-proof by **Sunday 12:00**. Features freeze then; submissions close at 14:30.
 
 - **iPhone app** (planned): clean native camera and torch access, which removes the Safari torch risk. Decide whether it's worth the time once the draft works. The web version must keep working as a fallback either way.
-- **Display UI:** proper visual design. Hearts with depth and glow, a visible "bond" link between them that strengthens, the 90% red flood with a reveal moment, and sound (heartbeats).
-- **Breathing guide:** a shared on-screen "in… out…" rhythm, so people have something to *do* to sync.
+- **Display UI:** proper visual design. Hearts with depth and glow, a visible "bond" link between them that strengthens, and the 90% red flood with a reveal moment. *(A first version of heartbeat sound is in the draft: press M.)*
+- **Breathing guide:** ~~a shared on-screen "in… out…" rhythm~~ *done in the draft, because the bond maths now depends on it.* It is on the big screen and both phones, synced by server time. For the final, it should look nicer.
 - **Join flow:** room codes, so we're not limited to one A/B pair, and polished phone onboarding (how to hold the finger).
 - **Demo hardening:**
-  - a demo mode that skips to the payoff
+  - a demo mode that skips to the payoff (partly there: `?sim=1` then **G**, or `npm run replay` of a good real session)
   - recovery if a phone disconnects
   - testing on the hall wifi
   - a judge-proof explanation of the "star jumps break it" test
@@ -84,5 +106,6 @@ Edit this file freely; it's the source of truth for what we build.
 - [x] Plan written (this file)
 - [x] Plan confirmed by the team
 - [x] Draft pushed
-- [ ] Draft tested on real phones
+- [x] Draft improved: breath-based bond, breathing guide, recordings + analysis/replay tools, sound, phone slot fixes. Tested end to end in headless Chrome with a fake camera.
+- [ ] Draft tested on real phones (record it, then tune with `tools/analyse.js`)
 - [ ] Final

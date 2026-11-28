@@ -20,8 +20,18 @@
   let useScreenLight = false;
   let stream = null;
   let lastRGB = [0, 0, 0];
+  let guide = { on: false, rate: 6, t0: 0 };
+  let replaced = false;
+  let wakeLock = null;
+  // raw brightness samples, sent in batches so sessions can be re-analysed later
+  let rawBatch = [];
 
-  const net = Net({ type: 'hello', role: 'phone', player }, null, () => render());
+  const net = Net(() => ({ type: 'hello', role: 'phone', player }), onMessage, () => render());
+
+  function onMessage(m) {
+    if (m.type === 'guide') guide = m;
+    if (m.type === 'replaced') { replaced = true; render(); }
+  }
 
   function setPlayer(p) {
     player = p;
@@ -62,9 +72,21 @@
       } catch (e) { torch = 'failed: ' + e.message; }
     }
     det.r.reset(); det.g.reset();
-    if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
+    keepAwake();
     loop();
   }
+
+  // the screen must not sleep mid-measurement. The lock is dropped whenever
+  // the tab is hidden, so take it again when we come back.
+  function keepAwake() {
+    if (!navigator.wakeLock || !stream) return;
+    navigator.wakeLock.request('screen').then((l) => { wakeLock = l; }).catch(() => {});
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && (!wakeLock || wakeLock.released)) keepAwake();
+  });
+
+  $('takeback').onclick = () => { replaced = false; net.reconnect(); render(); };
 
   $('start').onclick = () => { $('start').style.display = 'none'; startCamera(); };
   $('screenlight').onclick = () => {
@@ -101,6 +123,8 @@
     if (nowFinger !== finger) { finger = nowFinger; if (!finger) { det.r.reset(); det.g.reset(); } }
     if (!finger) { drawWave(); return; }
 
+    rawBatch.push([Math.round((t + net.offset) * 10) / 10, +r.toFixed(2), +g.toFixed(2), +b.toFixed(2)]);
+
     const br = det.r.push(t, r);
     const bg = det.g.push(t, g);
     // stick with the cleaner channel
@@ -126,19 +150,26 @@
     const d = current();
     $('bpm').textContent = finger && d.bpm ? Math.round(d.bpm) : '--';
     let msg;
-    if (!stream) msg = 'Press start, then cover the back camera AND torch with your fingertip.';
+    if (replaced) msg = 'Another phone joined as player ' + player + '. This one has stopped sending.';
+    else if (!stream) msg = 'Press start, then cover the back camera AND torch with your fingertip.';
     else if (!finger) msg = useScreenLight ? 'Cover the FRONT camera with your fingertip.' : 'Cover the camera and torch fully with your fingertip.';
     else if (!d.bpm) msg = 'Hold still… finding your pulse';
     else if (d.quality < 0.4) msg = 'Hold still, press lightly';
     else msg = 'Got it ❤';
     $('msg').textContent = msg;
+    $('takeback').style.display = replaced ? '' : 'none';
     $('debug').innerHTML =
       `player ${player} · server ${net.connected ? 'connected' : 'DISCONNECTED'} · clock offset ${Math.round(net.offset)} ms (rtt ${net.rtt ?? '-'})<br>` +
       `torch: ${useScreenLight ? 'screen light' : torch} · channel ${channel} · quality ${d.quality.toFixed(2)}<br>` +
-      `rgb ${lastRGB.map((x) => x.toFixed(0)).join(', ')} · finger ${finger}`;
+      `samples sent ${samplesSent} · rgb ${lastRGB.map((x) => x.toFixed(0)).join(', ')} · finger ${finger}`;
   }
 
+  let samplesSent = 0;
   setInterval(() => {
+    if (rawBatch.length) {
+      if (net.connected && !replaced) { net.send({ type: 'samples', data: rawBatch }); samplesSent += rawBatch.length; }
+      rawBatch = [];
+    }
     const d = current();
     net.send({ type: 'status', finger, bpm: finger ? d.bpm : null, quality: finger ? d.quality : 0, torch: useScreenLight ? 'screen' : torch });
     render();
@@ -166,4 +197,17 @@
     wctx.fillStyle = '#fff';
     for (const bt of current().beats) if (bt >= t0) wctx.fillRect(((bt - t0) / 5000) * W - 1, 0, 2, 10);
   }
+
+  // breathing guide: the same rhythm as the big screen, from the server clock
+  function drawGuide() {
+    const el = $('guide');
+    el.style.display = guide.on ? '' : 'none';
+    if (guide.on) {
+      const ph = breathPhase(guide, net.serverNow());
+      $('guidetext').textContent = ph.inhale ? 'breathe in…' : 'breathe out…';
+      $('guidefill').style.width = (ph.size * 100).toFixed(1) + '%';
+    }
+    requestAnimationFrame(drawGuide);
+  }
+  drawGuide();
 })();

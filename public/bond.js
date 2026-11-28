@@ -1,13 +1,38 @@
 // bond.js — how "in sync" two hearts are, from their beat timestamps.
 // Works in the browser (window.Bond) and in Node.
 //
-//   R   = exp(-|f1 - f2| / sigma)            rate match (bpm), 1 = same rate, sigma = 4 bpm
-//   PLV = | mean_k exp(i * phiA(tB_k)) |     phase locking: at each of B's
-//         beats, where is A within its own beat cycle (0..2pi)? If that stays
-//         constant, PLV -> 1; if it wanders, PLV -> 0.
-//   raw = wR * R + wP * PLV
+// There are two ways to be in sync, and the bond takes whichever is stronger:
+//
+//  1. TEMPO: the hearts beat at the same rate, ideally locked in step.
+//       R   = exp(-|fA - fB| / sigma)          rate match (bpm), 1 = same rate
+//       PLV = | mean_k exp(i * phiA(tB_k)) |   phase locking: at each of B's
+//             beats, where is A within its own beat cycle (0..2pi)? If that
+//             stays constant, PLV -> 1; if it wanders, PLV -> 0.
+//       tempo = wR * R + wP * PLV
+//
+//  2. BREATH: the heart rates rise and fall TOGETHER. Heart rate goes up on
+//     every in-breath and down on every out-breath (respiratory sinus
+//     arrhythmia), so two people breathing together get matching wobbles in
+//     heart rate even if their resting rates are 10 bpm apart.
+//       C      = correlation of the two heart-rate curves over the last ~30 s
+//       breath = clamp(C / cFull, 0, 1)        cFull: the correlation that counts as perfect
+//
+//   raw = max(tempo, breath)
 (function (root) {
   'use strict';
+
+  const DEFAULTS = {
+    sigma: 4,        // bpm: how forgiving the rate match is
+    wR: 0.6,         // tempo = wR*R + wP*PLV
+    wP: 0.4,
+    windowMs: 30000, // breath: how much heart-rate history to correlate
+    minOverlapMs: 15000, // breath: need at least this much shared history
+    minWobble: 0.7,  // breath: each heart rate must wobble at least this much (bpm, std)
+    cFull: 0.85,     // breath: correlation that counts as 100%
+    useBreath: true,
+  };
+
+  const MIN_IBI = 333, MAX_IBI = 1500; // 180..40 bpm
 
   function median(xs) {
     const s = xs.slice().sort((a, b) => a - b);
@@ -20,7 +45,7 @@
     const ibis = [];
     for (let i = 1; i < beats.length; i++) {
       const d = beats[i] - beats[i - 1];
-      if (d >= 333 && d <= 1500) ibis.push(d);
+      if (d >= MIN_IBI && d <= MAX_IBI) ibis.push(d);
     }
     if (ibis.length < 2) return null;
     // trimmed mean of the last 8 intervals: steadier than a median of 5,
@@ -36,7 +61,7 @@
       const a0 = beatsA[j], a1 = beatsA[j + 1];
       if (t >= a0 && t < a1) {
         const period = a1 - a0;
-        if (period < 333 || period > 1500) return null;
+        if (period < MIN_IBI || period > MAX_IBI) return null;
         return 2 * Math.PI * (t - a0) / period;
       }
     }
@@ -55,18 +80,140 @@
     return Math.hypot(re / n, im / n);
   }
 
-  function computeBond(beatsA, beatsB, opts = {}) {
-    const sigma = opts.sigma ?? 4;
-    const wR = opts.wR ?? 0.6, wP = opts.wP ?? 0.4;
-    const fA = rateFromBeats(beatsA), fB = rateFromBeats(beatsB);
-    if (fA === null || fB === null) return { raw: null, R: null, PLV: null, fA, fB };
-    const R = Math.exp(-Math.abs(fA - fB) / sigma);
-    const P = plv(beatsA, beatsB);
-    const raw = P === null ? R * wR : wR * R + wP * P;
-    return { raw, R, PLV: P, fA, fB };
+  // Instantaneous heart rate: one point per beat interval, placed at the
+  // interval's midpoint. Intervals that are implausible, or far from their
+  // neighbours (a missed or doubled beat), are dropped rather than letting
+  // one detection error look like a huge heart-rate swing.
+  function hrSeries(beats) {
+    const ibis = [];
+    for (let i = 1; i < beats.length; i++) {
+      const d = beats[i] - beats[i - 1];
+      ibis.push({ t: (beats[i] + beats[i - 1]) / 2, d });
+    }
+    const out = [];
+    for (let i = 0; i < ibis.length; i++) {
+      const { t, d } = ibis[i];
+      if (d < MIN_IBI || d > MAX_IBI) continue;
+      const near = ibis.slice(Math.max(0, i - 3), i + 4).map((x) => x.d);
+      const med = median(near);
+      if (Math.abs(d - med) > 0.25 * med) continue;
+      out.push({ t, hr: 60000 / d });
+    }
+    return out;
   }
 
-  const api = { computeBond, rateFromBeats, phaseAt, plv };
+  // linear interpolation of a {t, hr} series at time t (series sorted by t)
+  function interp(series, t, from) {
+    let j = from;
+    while (j < series.length - 2 && series[j + 1].t <= t) j++;
+    const a = series[j], b = series[j + 1];
+    const v = a.hr + (b.hr - a.hr) * ((t - a.t) / (b.t - a.t));
+    return { v, j };
+  }
+
+  function detrend(ys) {
+    const n = ys.length;
+    let sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (let i = 0; i < n; i++) { sx += i; sy += ys[i]; sxx += i * i; sxy += i * ys[i]; }
+    const den = n * sxx - sx * sx;
+    const k = den ? (n * sxy - sx * sy) / den : 0;
+    const c = (sy - k * sx) / n;
+    return ys.map((y, i) => y - (k * i + c));
+  }
+
+  // Correlation of the two heart-rate curves over the shared recent window.
+  // Returns {C, wobbleA, wobbleB, spanMs} or null if there isn't enough data.
+  function hrCoherence(beatsA, beatsB, opts = {}) {
+    const o = { ...DEFAULTS, ...opts };
+    const sA = hrSeries(beatsA), sB = hrSeries(beatsB);
+    if (sA.length < 4 || sB.length < 4) return null;
+    const end = Math.min(sA[sA.length - 1].t, sB[sB.length - 1].t);
+    const start = Math.max(sA[0].t, sB[0].t, end - o.windowMs);
+    const span = end - start;
+    if (span < o.minOverlapMs) return null;
+
+    const step = 250; // resample both curves onto the same 4 Hz grid
+    const ya = [], yb = [];
+    let ja = 0, jb = 0;
+    for (let t = start; t <= end; t += step) {
+      const a = interp(sA, t, ja); ja = a.j; ya.push(a.v);
+      const b = interp(sB, t, jb); jb = b.j; yb.push(b.v);
+    }
+    const da = detrend(ya), db = detrend(yb); // ignore slow drifts, keep the wobbles
+    let saa = 0, sbb = 0, sab = 0;
+    for (let i = 0; i < da.length; i++) { saa += da[i] * da[i]; sbb += db[i] * db[i]; sab += da[i] * db[i]; }
+    const wobbleA = Math.sqrt(saa / da.length), wobbleB = Math.sqrt(sbb / db.length);
+    // a flat heart-rate curve has no shape to match: don't award (or deny) anything
+    if (wobbleA < o.minWobble || wobbleB < o.minWobble) return { C: null, wobbleA, wobbleB, spanMs: span };
+    return { C: sab / Math.sqrt(saa * sbb), wobbleA, wobbleB, spanMs: span };
+  }
+
+  function computeBond(beatsA, beatsB, opts = {}) {
+    const o = { ...DEFAULTS, ...opts };
+    const fA = rateFromBeats(beatsA), fB = rateFromBeats(beatsB);
+    const out = { raw: null, R: null, PLV: null, C: null, tempo: null, breath: null, fA, fB };
+    if (fA === null || fB === null) return out;
+    out.R = Math.exp(-Math.abs(fA - fB) / o.sigma);
+    out.PLV = plv(beatsA, beatsB);
+    out.tempo = out.PLV === null ? o.wR * out.R : o.wR * out.R + o.wP * out.PLV;
+    if (o.useBreath) {
+      const coh = hrCoherence(beatsA, beatsB, o);
+      if (coh && coh.C !== null) {
+        out.C = coh.C;
+        out.breath = Math.max(0, Math.min(1, coh.C / o.cFull));
+      }
+    }
+    out.raw = Math.max(out.tempo, out.breath ?? 0);
+    return out;
+  }
+
+  // The meter the players see. It follows the raw score smoothly, fades when
+  // a heart goes quiet, and has hysteresis on the "IN SYNC" moment so it
+  // doesn't flicker around the threshold. Shared by the display and the
+  // offline analysis tool, so both behave identically.
+  class BondMeter {
+    constructor(opts = {}) {
+      this.opts = { ...DEFAULTS, ...opts };
+      this.rate = opts.rate ?? 0.15;   // fraction of the way to raw, per beat
+      this.on = opts.on ?? 0.9;        // flood turns on at this bond
+      this.off = opts.off ?? 0.8;      // ... and off below this one
+      this.fade = opts.fade ?? 0.93;   // per 250 ms while a heart is quiet
+      this.keepMs = Math.max(40000, this.opts.windowMs + 10000);
+      this.reset();
+    }
+    reset() {
+      this.beats = { A: [], B: [] };
+      this.bond = 0;
+      this.flooded = false;
+      this.last = { raw: null, R: null, PLV: null, C: null, tempo: null, breath: null };
+    }
+    // t is a beat time in the shared (server) clock
+    beat(who, t) {
+      const b = this.beats[who];
+      b.push(t);
+      while (b.length && b[0] < t - this.keepMs) b.shift();
+      const r = computeBond(this.beats.A, this.beats.B, this.opts);
+      if (r.raw !== null) {
+        this.last = r;
+        this.bond += this.rate * (r.raw - this.bond); // rises gradually rather than jumping
+      }
+      this._flood();
+      return r;
+    }
+    // call every 250 ms with whether each heart is live
+    tick(liveA, liveB) {
+      if (!liveA) this.beats.A = [];
+      if (!liveB) this.beats.B = [];
+      if (!liveA || !liveB) this.bond *= this.fade;
+      this._flood();
+    }
+    _flood() {
+      if (!this.flooded && this.bond >= this.on) this.flooded = true;
+      if (this.flooded && this.bond < this.off) this.flooded = false;
+    }
+  }
+
+  const api = { computeBond, rateFromBeats, phaseAt, plv, hrSeries, hrCoherence, BondMeter, DEFAULTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Bond = api;
 })(typeof window !== 'undefined' ? window : globalThis);

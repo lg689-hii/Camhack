@@ -17,11 +17,26 @@
   .qr { width: 160px; height: 160px; background: #fff; padding: 6px; border-radius: 8px; }
   .qr.hidden { display: none; }
   .label { font-size: 22px; letter-spacing: 3px; opacity: 0.6; }
-  .center { display: flex; flex-direction: column; align-items: center; gap: 16px; }
-  .bondpct { font-size: 96px; font-weight: 800; }
+  .center { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+
+  /* the bond number sits inside a circle that breathes with the guide */
+  .orb { position: relative; width: 320px; height: 320px; display: flex; align-items: center; justify-content: center; }
+  #breathring { position: absolute; inset: 0; border-radius: 50%; border: 3px solid #7cc4ff;
+                background: radial-gradient(circle, rgba(124,196,255,0.14), rgba(124,196,255,0) 70%);
+                transform: scale(0.62); opacity: 0; transition: opacity 0.6s; }
+  #breathring.on { opacity: 1; }
+  .bondpct { position: relative; font-size: 96px; font-weight: 800; }
+  #breathtext { font-size: 26px; color: #7cc4ff; min-height: 1.3em; letter-spacing: 1px; }
+
   .bar { width: 80%; height: 18px; background: #222; border-radius: 9px; overflow: hidden; }
   .fill { height: 100%; width: 0%; background: #e0245e; transition: width 0.4s; }
-  .debug { font-family: ui-monospace, monospace; font-size: 13px; opacity: 0.5; }
+  .parts { width: 80%; display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; font-size: 14px; opacity: 0.75; }
+  .parts .bar { width: 100%; height: 8px; }
+  .parts .fill { background: #888; }
+  .parts .fill.breath { background: #7cc4ff; }
+  .debug { font-family: ui-monospace, monospace; font-size: 13px; opacity: 0.5; white-space: pre; min-height: 3em; }
+  .debug.hidden { display: none; }
+  #hint { position: fixed; bottom: 10px; left: 0; right: 0; text-align: center; font-size: 13px; opacity: 0.35; }
   #flood { position: fixed; inset: 0; background: #d0103a; opacity: 0; pointer-events: none; transition: opacity 1.2s;
            display: flex; align-items: center; justify-content: center; font-size: 120px; font-weight: 900; color: #fff; }
   #flood.on { opacity: 0.92; }
@@ -38,8 +53,13 @@
   </div>
   <div class="center">
     <div class="label">BOND</div>
-    <div class="bondpct" id="bond">0%</div>
+    <div class="orb"><div id="breathring"></div><div class="bondpct" id="bond">0%</div></div>
+    <div id="breathtext"></div>
     <div class="bar"><div class="fill" id="fill"></div></div>
+    <div class="parts">
+      <span>tempo</span><div class="bar"><div class="fill" id="fillTempo"></div></div>
+      <span>breath</span><div class="bar"><div class="fill breath" id="fillBreath"></div></div>
+    </div>
     <div class="debug" id="debug"></div>
   </div>
   <div class="side">
@@ -51,6 +71,7 @@
   </div>
 </div>
 <div id="flood">IN SYNC</div>
+<div id="hint">G breathing guide · [ ] slower/faster · M sound · R reset · N mark round · D debug · F fullscreen</div>
 <script src="bond.js"></script>
 <script src="net.js"></script>
 <script src="display.js"></script>

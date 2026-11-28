@@ -20,6 +20,11 @@
   #wave { width: 100%; max-width: 480px; height: 120px; background: #000; border-radius: 8px; }
   .small { font-size: 13px; opacity: 0.75; font-family: ui-monospace, monospace; }
   video, #grab { display: none; }
+  #guide { width: 100%; max-width: 480px; }
+  #guidetext { font-size: 20px; margin-bottom: 6px; }
+  #guidebar { height: 14px; background: #333; border-radius: 7px; overflow: hidden; }
+  #guidefill { height: 100%; width: 0; background: #7cc4ff; }
+  body.screenlight #guidebar { background: #ddd; }
 </style>
 </head>
 <body>
@@ -31,6 +36,8 @@
   </div>
   <button id="start">Start</button>
   <div id="msg">Press start, then cover the back camera AND torch with your fingertip.</div>
+  <button id="takeback" style="display:none">Use this phone instead</button>
+  <div id="guide" style="display:none"><div id="guidetext"></div><div id="guidebar"><div id="guidefill"></div></div></div>
   <svg id="heart" viewBox="0 0 24 24" aria-hidden="true"><path fill="#e0245e" d="M12 21s-7.5-4.6-10-9.3C.4 8.3 2.4 4 6.2 4c2.2 0 3.6 1.2 4.4 2.4C11.4 5.2 12.8 4 15 4c3.8 0 5.8 4.3 4.2 7.7C19.5 16.4 12 21 12 21z"></path></svg>
   <div id="bpm">--</div>
   <canvas id="wave" width="480" height="120"></canvas>

@@ -9,7 +9,9 @@
   "scripts": {
     "start": "node server.js",
     "test": "node test/test-maths.js",
-    "sim": "node tools/sim-phone.js"
+    "sim": "node tools/sim-phone.js",
+    "analyse": "node tools/analyse.js",
+    "replay": "node tools/replay.js"
   },
   "repository": {
     "type": "git",
