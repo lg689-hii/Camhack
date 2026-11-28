@@ -60,18 +60,25 @@
     if (stream) stream.getTracks().forEach((t) => t.stop());
     torch = 'off';
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: {
-          facingMode: { ideal: useScreenLight ? 'user' : 'environment' },
-          width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 30 },
-        },
-      });
+      const vid = { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 30 } };
+      if (useScreenLight) vid.facingMode = { ideal: 'user' };
+      else if (camIndex >= 0 && backCams[camIndex]) vid.deviceId = { exact: backCams[camIndex].deviceId };
+      else vid.facingMode = { ideal: 'environment' };
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: vid });
     } catch (e) {
       cameraError = e;
       render();
       return;
     }
+    // phones have several rear lenses, and the browser doesn't always pick the
+    // one next to the torch: list them so "Switch camera" can cycle through
+    try {
+      const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+      backCams = devs.filter((d) => !/front|user|facetime/i.test(d.label));
+      if (!backCams.length) backCams = devs;
+    } catch (e) {}
+    $('camname').textContent = `using: ${stream.getVideoTracks()[0].label || 'camera'}` + (backCams.length > 1 ? ` (${camIndex + 1 || 1} of ${backCams.length})` : '');
+    $('camswitch').style.display = !useScreenLight && backCams.length > 1 ? '' : 'none';
     video.srcObject = stream;
     await video.play().catch(() => {});
     const track = stream.getVideoTracks()[0];
@@ -110,6 +117,13 @@
   $('takeback').onclick = () => { replaced = false; net.reconnect(); render(); };
 
   $('start').onclick = () => { showMeasuring(); startCamera(); };
+  $('camswitch').style.display = 'none';
+  $('camswitch').onclick = () => {
+    if (!backCams.length) return;
+    camIndex = (camIndex + 1) % backCams.length;
+    showMeasuring();
+    startCamera();
+  };
   $('screenlight').onclick = () => {
     useScreenLight = !useScreenLight;
     document.body.classList.toggle('screenlight', useScreenLight);
@@ -128,6 +142,9 @@
   }
 
   let lastFrameT = 0;
+  let lastFingerSeen = 0;
+  let backCams = [];  // rear cameras on this phone
+  let camIndex = -1;  // -1 = let the browser choose
   function processFrame(t) {
     if (!video.videoWidth || t - lastFrameT < 20) return; // rAF fallback: cap ~50 fps
     lastFrameT = t;
@@ -156,12 +173,15 @@
     // picture (a half-covered lens can still look red on average).
     // Slightly easier to stay on than to get on, so it doesn't flicker.
     const nowFinger = r > 40 && r > 1.6 * g && r > 1.6 * b && diag.coverage > (finger ? 0.6 : 0.8);
-    if (nowFinger !== finger) {
-      finger = nowFinger;
-      diag.fingerSince = finger ? t : null;
-      if (!finger) { det.r.reset(); det.g.reset(); }
+    // Grace period: only drop the finger after it has looked wrong for 0.8 s.
+    // Before, a single odd frame reset the pulse tracking, which is why it kept
+    // "disconnecting". Frames during the grace period are skipped, not fed in.
+    if (nowFinger) lastFingerSeen = t;
+    if (nowFinger && !finger) { finger = true; diag.fingerSince = t; }
+    if (!nowFinger && finger && t - lastFingerSeen > 800) {
+      finger = false; diag.fingerSince = null; det.r.reset(); det.g.reset();
     }
-    if (!finger) { drawWave(); return; }
+    if (!finger || !nowFinger) { drawWave(); return; }
 
     rawBatch.push([Math.round((t + net.offset) * 10) / 10, +r.toFixed(2), +g.toFixed(2), +b.toFixed(2)]);
 

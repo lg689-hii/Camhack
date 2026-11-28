@@ -35,6 +35,15 @@
   // Net gives us a clock synced to the server, so beat times from both
   // phones (already converted to server time) are directly comparable
   let sentInitialGuide = false;
+  // QR codes that open the phone page on this same address
+  // (made in the browser, so it works on Cloudflare and locally alike)
+  for (const k of ['A', 'B']) {
+    const q = qrcode(0, 'M');
+    q.addData(`${location.origin}/phone?p=${k}`);
+    q.make();
+    $('qr' + k).innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+  }
+
   const net = Net({ type: 'hello', role: 'display' }, onMessage, (up) => {
     if (up && params.has('guide') && !sentInitialGuide) { sentInitialGuide = true; setGuide(true, guide.rate); }
   });

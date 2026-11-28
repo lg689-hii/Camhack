@@ -21,7 +21,7 @@ Edit this file freely; it's the source of truth for what we build.
 ### Stack
 - **Server:** Node.js plus `ws`. One process serves the pages, relays beats and answers clock-sync pings.
 - **Frontend:** plain HTML and JavaScript. No framework, no build step.
-- **HTTPS for phone cameras:** `cloudflared tunnel --url http://localhost:3000`, a free public https link.
+- **Hosting:** Cloudflare Workers, auto-deployed from GitHub on every push to `main` (`worker/index.js` + `wrangler.jsonc`). A Durable Object holds the WebSocket connections and the recordings. Local alternative: `npm run go`, which runs the server and a tunnel with one command.
 
 ### Files
 | File | What it does |
@@ -109,3 +109,4 @@ There are two ways to be in sync, and the bond takes whichever is stronger.
 - [x] Draft improved: breath-based bond, breathing guide, recordings + analysis/replay tools, sound, phone slot fixes. Tested end to end in headless Chrome with a fake camera.
 - [ ] Draft tested on real phones (record it, then tune with `tools/analyse.js`)
 - [ ] Final
+- [ ] Cloudflare auto-deploy connected (one-time dashboard setup, see README)

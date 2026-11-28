@@ -1,5 +1,7 @@
 // server.js — serves the pages and relays heartbeats from phones to the big screen.
 //   node server.js            (port 3000, or PORT=...; RECORD=0 turns recording off)
+//   npm run go                same, plus a public https tunnel (see start.js)
+//   The Cloudflare version of this file is worker/index.js: keep the two in step.
 //
 // Messages (JSON over WebSocket at /ws):
 //   any    -> {type:'ping', c}                  server -> {type:'pong', c, s}   (clock sync)
@@ -18,7 +20,6 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { WebSocketServer } = require('ws');
-const QRCode = require('qrcode');
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC = path.join(__dirname, 'public');
@@ -43,18 +44,8 @@ function record(entry) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
 
-  // QR code that opens the phone page for a player, on whatever address
-  // the display was opened from (e.g. the https tunnel address)
-  if (url.pathname === '/qr.svg') {
-    const proto = req.headers['x-forwarded-proto'] || 'http';
-    const player = url.searchParams.get('p') === 'B' ? 'B' : 'A';
-    const target = `${proto}://${req.headers.host}/phone.html?p=${player}`;
-    const svg = await QRCode.toString(target, { type: 'svg', margin: 1 });
-    res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' });
-    return res.end(svg);
-  }
-
   let file = url.pathname === '/' ? '/display.html' : url.pathname;
+  if (!path.extname(file)) file += '.html'; // /phone -> phone.html (same as on Cloudflare)
   file = path.normalize(path.join(PUBLIC, file));
   if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, data) => {
@@ -154,7 +145,7 @@ wss.on('connection', (ws) => {
 
 server.listen(PORT, () => {
   console.log(`Heart Sync running on http://localhost:${PORT}`);
-  console.log(`Big screen: /display.html   Phones: /phone.html?p=A and ?p=B`);
-  console.log(`Phones need HTTPS for the camera: run  cloudflared tunnel --url http://localhost:${PORT}`);
+  console.log(`Big screen: /display   Phones: /phone?p=A and /phone?p=B`);
+  if (!process.env.HS_LAUNCHER) console.log(`Phones need HTTPS for the camera: use  npm run go  instead (starts a tunnel too)`);
   if (!RECORD) console.log('recording is off (RECORD=0)');
 });

@@ -7,6 +7,7 @@
     "test": "test"
   },
   "scripts": {
+    "go": "git pull --ff-only || echo \"(git pull skipped)\"; npm install --silent && node start.js",
     "start": "node server.js",
     "test": "node test/test-maths.js",
     "sim": "node tools/sim-phone.js",
@@ -25,7 +26,10 @@
   },
   "homepage": "https://github.com/lg689-hii/camhack#readme",
   "dependencies": {
-    "qrcode": "^1.5.4",
+    "localtunnel": "^2.0.2",
     "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "wrangler": "^4.169.0"
   }
 }
