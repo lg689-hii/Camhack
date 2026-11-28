@@ -20,6 +20,26 @@
 //       breath = clamp(C / cFull, 0, 1)        cFull: the correlation that counts as perfect
 //
 //   raw = max(tempo, breath)
+//
+// That is mode 'classic'. The default is now mode 'trend', which asks for
+// something two people can actually do, and needs BOTH parts:
+//
+//  1. COMING TOGETHER (conv): are the average heart rates close, or at least
+//     closer than when the round started?
+//       gap       = |average A - average B| over the last ~20 s (bpm)
+//       closeness = exp(-gap / sigmaConv)
+//       progress  = how much of the starting gap has been closed (0..1)
+//       conv      = 1 - (1 - closeness) * (1 - 0.6 * progress)
+//
+//  2. MOVING TOGETHER (move): do the heart rates rise and fall at the same
+//     time, by a similar PROPORTION? (+5% and +5%, not +5% and +20%)
+//       r   = best correlation of the two curves, as % of each person's own
+//             average, allowing up to 2 s of lag between them
+//       amp = smaller wobble / bigger wobble (both in %)
+//       move = clamp(r / moveFull, 0, 1) * sqrt(amp)
+//
+//   raw = wConv * conv + wMove * move
+//   Either part alone tops out around 45-55%, so the "IN SYNC" moment needs both.
 (function (root) {
   'use strict';
 
@@ -34,6 +54,15 @@
     maxLagMs: 2000,  // breath: the waves may be offset by up to this much (each heart lags its breath differently)
     useBreath: true,
     settle: 0,       // 0..1: eases the phase lock towards 1 (set by display.js over time)
+    // ---- mode 'trend' (default) ----
+    mode: 'trend',
+    sigmaConv: 6,    // bpm: averages this far apart still count as fairly close (37%)
+    convWindowMs: 20000, // average heart rate over this long
+    wConv: 0.45,     // raw = wConv*conv + wMove*move
+    wMove: 0.55,
+    moveFull: 0.7,   // correlation that counts as moving perfectly together
+    maxLagMs: 2000,  // allow one heart to follow the other by up to this much
+    gap0: null,      // starting gap (bpm), set by BondMeter once per round
   };
 
   const MIN_IBI = 333, MAX_IBI = 1500; // 180..40 bpm
@@ -168,6 +197,74 @@
     return { C: best, lagMs: lag, wobbleA, wobbleB, spanMs: span };  // lagMs > 0: B's wave comes later
   }
 
+  // average heart rate (bpm) over [start, end], from the cleaned series
+  function avgRate(series, start, end) {
+    const pts = series.filter((p) => p.t >= start && p.t <= end);
+    if (pts.length < 3) return null;
+    return pts.reduce((s, p) => s + p.hr, 0) / pts.length;
+  }
+
+  // "moving together": both curves resampled at 4 Hz over the shared window,
+  // lightly smoothed (beat-to-beat noise out), turned into % of each person's
+  // own average (proportional), straight-line drift removed, then correlated
+  // at lags of up to maxLagMs either way. Returns null if there isn't enough.
+  function trendMove(sA, sB, o) {
+    const end = Math.min(sA[sA.length - 1].t, sB[sB.length - 1].t);
+    const start = Math.max(sA[0].t, sB[0].t, end - o.windowMs);
+    const span = end - start;
+    if (span < o.minOverlapMs) return { spanMs: span, warming: true };
+    const step = 250, ya = [], yb = [];
+    let ja = 0, jb = 0;
+    for (let t = start; t <= end; t += step) {
+      const a = interp(sA, t, ja); ja = a.j; ya.push(a.v);
+      const b = interp(sB, t, jb); jb = b.j; yb.push(b.v);
+    }
+    const smooth = (y) => y.map((_, i) => { let s = 0, n = 0; for (let k = Math.max(0, i - 3); k <= Math.min(y.length - 1, i + 3); k++) { s += y[k]; n++; } return s / n; });
+    const mA = ya.reduce((s, v) => s + v, 0) / ya.length, mB = yb.reduce((s, v) => s + v, 0) / yb.length;
+    const pa = detrend(smooth(ya).map((v) => (v / mA - 1) * 100));
+    const pb = detrend(smooth(yb).map((v) => (v / mB - 1) * 100));
+    const sd = (y) => Math.sqrt(y.reduce((s, v) => s + v * v, 0) / y.length);
+    const sdA = sd(pa), sdB = sd(pb);
+    // wobble in bpm too, for the display's "breathe deeper" hints
+    const wobbleA = sdA * mA / 100, wobbleB = sdB * mB / 100;
+    if (wobbleA < o.minWobble || wobbleB < o.minWobble) return { spanMs: span, wobbleA, wobbleB, r: null };
+    const maxLag = Math.round(o.maxLagMs / step);
+    let best = -1, bestLag = 0;
+    for (let L = -maxLag; L <= maxLag; L++) {
+      let sab = 0, saa = 0, sbb = 0;
+      for (let i = Math.max(0, -L); i < pa.length && i + L < pb.length; i++) {
+        if (i + L < 0) continue;
+        sab += pa[i] * pb[i + L]; saa += pa[i] * pa[i]; sbb += pb[i + L] * pb[i + L];
+      }
+      const r = saa > 0 && sbb > 0 ? sab / Math.sqrt(saa * sbb) : 0;
+      if (r > best) { best = r; bestLag = L * step; }
+    }
+    return { spanMs: span, wobbleA, wobbleB, r: best, lagMs: bestLag, amp: Math.min(sdA, sdB) / Math.max(sdA, sdB) };
+  }
+
+  function computeTrend(beatsA, beatsB, o, out) {
+    const sA = hrSeries(beatsA), sB = hrSeries(beatsB);
+    if (sA.length < 4 || sB.length < 4) return out;
+    const end = Math.min(sA[sA.length - 1].t, sB[sB.length - 1].t);
+    const start = Math.max(sA[0].t, sB[0].t, end - o.convWindowMs);
+    const aA = avgRate(sA, start, end), aB = avgRate(sB, start, end);
+    if (aA === null || aB === null) return out;
+    const gap = Math.abs(aA - aB);
+    const closeness = Math.exp(-gap / o.sigmaConv);
+    const progress = o.gap0 !== null && o.gap0 > 3 ? Math.max(0, Math.min(1, (o.gap0 - gap) / o.gap0)) : 0;
+    const conv = 1 - (1 - closeness) * (1 - 0.6 * progress);
+    out.gap = gap; out.avgA = aA; out.avgB = aB; out.progress = progress; out.closeness = closeness;
+    out.tempo = conv;
+    const mv = trendMove(sA, sB, o);
+    out.spanMs = mv.spanMs; out.wobbleA = mv.wobbleA ?? null; out.wobbleB = mv.wobbleB ?? null;
+    if (mv.r !== undefined && mv.r !== null) {
+      out.C = mv.r; out.lagMs = mv.lagMs; out.amp = mv.amp;
+      out.breath = Math.max(0, Math.min(1, mv.r / o.moveFull)) * Math.sqrt(mv.amp);
+    }
+    out.raw = o.wConv * conv + o.wMove * (out.breath ?? 0);
+    return out;
+  }
+
   function computeBond(beatsA, beatsB, opts = {}) {
     const o = { ...DEFAULTS, ...opts };
     const fA = rateFromBeats(beatsA), fB = rateFromBeats(beatsB);
@@ -177,6 +274,11 @@
     out.PLV = plv(beatsA, beatsB);
     out.ph0 = out.PLV; // measured value, before settling
     if (o.settle > 0) { const p0 = out.PLV ?? 0; out.PLV = p0 + (1 - p0) * Math.min(1, o.settle); }
+    out.mode = o.mode;
+    if (o.mode !== 'classic') {
+      // keep R/PLV for the display's rhythm picture, but score the trend way
+      return computeTrend(beatsA, beatsB, o, out);
+    }
     out.tempo = out.PLV === null ? o.wR * out.R : o.wR * out.R + o.wP * out.PLV;
     if (o.useBreath) {
       const coh = hrCoherence(beatsA, beatsB, o);
@@ -245,6 +347,7 @@
       this.beats = { A: [], B: [] };
       this.bond = 0;
       this.flooded = false;
+      this.gap0 = null; // trend mode: gap between the average heart rates at the start of the round
       this.last = { raw: null, R: null, PLV: null, C: null, tempo: null, breath: null, spanMs: 0, wobbleA: null, wobbleB: null };
     }
     // t is a beat time in the shared (server) clock
@@ -252,7 +355,9 @@
       const b = this.beats[who];
       b.push(t);
       while (b.length && b[0] < t - this.keepMs) b.shift();
-      const r = computeBond(this.beats.A, this.beats.B, this.opts);
+      const r = computeBond(this.beats.A, this.beats.B, { ...this.opts, gap0: this.gap0 });
+      // trend mode: the starting gap is the first one measured on a full window
+      if (this.gap0 === null && r.gap !== undefined && (r.spanMs || 0) >= this.opts.convWindowMs * 0.75) this.gap0 = r.gap;
       if (r.raw !== null) {
         this.last = r;
         this.bond += this.rate * (r.raw - this.bond); // rises gradually rather than jumping
@@ -273,7 +378,7 @@
     }
   }
 
-  const api = { computeBond, rateFromBeats, phaseAt, plv, hrSeries, hrCoherence, breathFollow, BondMeter, DEFAULTS };
+  const api = { computeBond, trendMove, rateFromBeats, phaseAt, plv, hrSeries, hrCoherence, breathFollow, BondMeter, DEFAULTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Bond = api;
 })(typeof window !== 'undefined' ? window : globalThis);

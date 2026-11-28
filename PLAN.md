@@ -120,3 +120,4 @@ There are two ways to be in sync, and the bond takes whichever is stronger.
 - [x] Phone: remembers player slot and the lens/light that last gave a clear pulse; beats only go to the big screen once the pulse has settled (4 regular beats); status 'pulse found ✓'
 - [ ] Re-run on real phones (two people) to confirm
 - [ ] C: analyse a two-person recording from /recordings
+- [x] New sync scoring (mode 'trend', now the default): bond = 45% 'closer' (average heart rates close, or closer than at the start) + 55% 'together' (heart rates rise and fall at the same time by a similar proportion, up to 2 s lag). Needs both to reach IN SYNC. Old scoring: ?mode=classic
