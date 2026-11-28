@@ -35,7 +35,7 @@ That one command:
 Leave it running and press Ctrl+C to stop. Recordings go to `recordings/`.
 
 ### Using it
-1. Open the big screen (`…/display`). A QR code sits under each heart until that phone joins (on a phone, tap it instead). The codes point to whatever address the screen was opened on.
+1. Open the big screen (`…/display`). It opens on the title page (*Our lives run out of sync.*) with one QR code per person (on a phone, tap it instead). The codes point to whatever address the screen was opened on. Each code turns into a ✓ when its phone joins, and once both are in, the title page fades into the session. It comes back if a phone drops out. **Skip intro** at the bottom goes straight to the normal page.
 2. Each person scans their QR code (A or B), presses **Start** and covers the **back camera and torch** with a fingertip, pressing lightly and holding still.
 3. No torch (likely on iPhone)? Tap **"No torch? Use front camera + screen light"** and cover the front camera instead. Weak signal on a phone with several rear lenses? Tap **"Switch camera"** until you're on the lens next to the torch.
 4. The step list on the left walks you through **Scan**, **Fingers on**, **Breathe together** and **In sync**. Each heart lights up once its pulse is found. Once both phones are connected, the page switches to a dark full-screen session view; **Exit ×** (top right) goes back to the normal page. Browsers only allow true fullscreen after a click, so press **Full screen** (or **F**) once to hide the browser bars too. Once both hearts are beating for 3 s, the breathing guide starts by itself. Breathe in as the circle grows and out as it shrinks.

@@ -18,6 +18,8 @@
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
   const sim = !!params.get('sim');
+  let skippedWelcome = false; // "Skip intro" on the title page
+  if (sim) document.body.classList.remove('welcoming'); // the demo goes straight to the session
 
   // ---- bond settings from the URL, so it can be tuned on the day without editing code
   const opts = {};
@@ -85,6 +87,7 @@
     q.addData(`${location.origin}/phone?p=${k}`);
     q.make();
     $('qr' + k).innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+    $('wqr' + k).innerHTML = $('qr' + k).innerHTML;
   }
 
   // A preview uses its own clock and cannot change a paired session.
@@ -273,7 +276,15 @@
       window.scrollTo(0, 0);
     }
     document.body.classList.toggle('immersive', immersive);
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content', immersive ? '#1f3029' : '#f5f3eb');
+    // the title page until both phones are in (Skip intro hides it for this visit)
+    const welcome = !paired && !sim && !skippedWelcome;
+    document.body.classList.toggle('welcoming', welcome);
+    $('welcome').inert = !welcome;
+    for (const k of ['A', 'B']) {
+      $('welcome' + k).classList.toggle('joined', !!P[k].present);
+      $('welcome' + k).querySelector('.welcome-state').textContent = P[k].present ? 'Joined, follow your phone' : 'Scan to join';
+    }
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', immersive || welcome ? '#1f3029' : '#f5f3eb');
     $('fsToggle').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
     $('connectionCount').textContent = sim ? 'Simulated beats' : connected + ' of 2 connected';
     $('rhythmToggle').setAttribute('aria-pressed', showRhythm);
@@ -826,6 +837,7 @@
     if (e.target.tagName !== 'TEXTAREA') return;
     sessionRuns[e.target.dataset.run].feedback.notes = e.target.value; saveRuns(sessionRuns);
   });
+  $('welcomeSkip').onclick = () => { skippedWelcome = true; render(); };
   $('immersiveExit').onclick = () => {
     leftImmersive = true;
     if (document.fullscreenElement) document.exitFullscreen();
