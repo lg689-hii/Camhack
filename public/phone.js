@@ -194,21 +194,31 @@
       return;
     }
     // phones have several rear lenses, and the browser doesn't always pick the
-    // one next to the torch: list them so "Switch camera" can cycle through
+    // one next to the torch: list them so "Switch camera" can cycle through.
+    // Leave out the combined cameras (iPhone "Back Dual/Triple Camera"): iOS
+    // switches those between lenses by itself when a finger comes close
+    // (macro mode), which kept changing the camera under the finger.
+    const combined = (label) => /dual|triple/i.test(label || '');
     try {
       const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
-      backCams = devs.filter((d) => !/front|user|facetime/i.test(d.label));
-      if (!backCams.length) backCams = devs;
+      const back = devs.filter((d) => !/front|user|facetime/i.test(d.label));
+      backCams = back.filter((d) => !combined(d.label));
+      if (!backCams.length) backCams = back.length ? back : devs;
     } catch (e) {}
-    // first start: go straight to the lens that last gave a clear pulse
-    if (!triedRememberedLens) {
+    // first start: stick to one real lens. The one that last gave a clear
+    // pulse, else the main back camera (next to the torch), and never a
+    // combined camera that switches lenses on its own
+    if (!triedRememberedLens && !useScreenLight) {
       triedRememberedLens = true;
       const rem = store.get('lens');
       const nowLabel = stream.getVideoTracks()[0].label;
-      if (rem && !useScreenLight && rem.label && rem.label !== nowLabel) {
-        const idx = backCams.findIndex((d) => d.label === rem.label);
-        if (idx >= 0) { camIndex = idx; return startCamera(); }
+      let idx = rem && rem.label && !combined(rem.label) ? backCams.findIndex((d) => d.label === rem.label) : -1;
+      if (idx < 0 && combined(nowLabel)) {
+        idx = backCams.findIndex((d) => /^back camera$/i.test(d.label));
+        if (idx < 0) idx = backCams.findIndex((d) => !/ultra|tele/i.test(d.label));
       }
+      if (idx >= 0 && backCams[idx].label !== nowLabel) { camIndex = idx; return startCamera(); }
+      if (idx >= 0) camIndex = idx;
     }
     $('camname').textContent = `using: ${stream.getVideoTracks()[0].label || 'camera'}` + (backCams.length > 1 ? ` (${camIndex + 1 || 1} of ${backCams.length})` : '');
     $('camswitch').style.display = !useScreenLight && backCams.length > 1 ? '' : 'none';
