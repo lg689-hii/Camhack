@@ -140,18 +140,18 @@ function train(bpm, seconds, offsetMs = 0, jitter = 15) {
 
 {
   const A = train(70, 20), B = train(70, 20, 200);
-  const r = computeBond(A, B);
-  check('same rate, fixed lag: bond high', r.raw > 0.85, `raw=${r.raw.toFixed(2)} R=${r.R.toFixed(2)} PLV=${r.PLV?.toFixed(2)}`);
+  const r = computeBond(A, B, { mode: 'classic' });
+  check('classic: same rate, fixed lag: bond high', r.raw > 0.85, `raw=${r.raw.toFixed(2)} R=${r.R.toFixed(2)} PLV=${r.PLV?.toFixed(2)}`);
 }
 {
   const A = train(70, 20), B = train(80, 20);
-  const r = computeBond(A, B);
-  check('10 bpm apart: bond low', r.raw < 0.35, `raw=${r.raw.toFixed(2)} R=${r.R.toFixed(2)} PLV=${r.PLV?.toFixed(2)}`);
+  const r = computeBond(A, B, { mode: 'classic' });
+  check('classic: 10 bpm apart: bond low', r.raw < 0.35, `raw=${r.raw.toFixed(2)} R=${r.R.toFixed(2)} PLV=${r.PLV?.toFixed(2)}`);
 }
 {
   const A = train(70, 20), B = train(72, 20);
-  const r = computeBond(A, B);
-  check('2 bpm apart: bond in between', r.raw > 0.3 && r.raw < 0.85, `raw=${r.raw.toFixed(2)} R=${r.R.toFixed(2)} PLV=${r.PLV?.toFixed(2)}`);
+  const r = computeBond(A, B, { mode: 'classic' });
+  check('classic: 2 bpm apart: bond in between', r.raw > 0.3 && r.raw < 0.85, `raw=${r.raw.toFixed(2)} R=${r.R.toFixed(2)} PLV=${r.PLV?.toFixed(2)}`);
 }
 
 // ---- breathing together (heart-rate wobbles that rise and fall together) ----
@@ -169,18 +169,18 @@ function breathing(base, amp, periodS, phase0, seconds, jitter = 15) {
 }
 {
   const A = breathing(66, 5, 10, 0, 45), B = breathing(78, 5, 10, 0, 45);
-  const r = computeBond(A, B);
-  check('breathing together, rates 12 bpm apart: bond high', r.raw > 0.85 && r.C > 0.8, `raw=${r.raw.toFixed(2)} tempo=${r.tempo.toFixed(2)} C=${r.C?.toFixed(2)}`);
+  const r = computeBond(A, B, { mode: 'classic' });
+  check('classic: breathing together, rates 12 bpm apart: bond high', r.raw > 0.85 && r.C > 0.8, `raw=${r.raw.toFixed(2)} tempo=${r.tempo.toFixed(2)} C=${r.C?.toFixed(2)}`);
 }
 {
   const A = breathing(70, 5, 10, 0, 45), B = breathing(70, 5, 10, Math.PI, 45);
-  const r = computeBond(A, B);
-  check('breathing in opposite phase: breath term zero', r.C < -0.5 && r.breath === 0, `C=${r.C?.toFixed(2)} breath=${r.breath}`);
+  const r = computeBond(A, B, { mode: 'classic' });
+  check('classic: breathing in opposite phase: breath term zero', r.C < -0.5 && r.breath === 0, `C=${r.C?.toFixed(2)} breath=${r.breath}`);
 }
 {
   let sum = 0, n = 0;
   for (let k = 0; k < 30; k++) {
-    const r = computeBond(breathing(66, 3, 4, rand() * 6.28, 45), breathing(76, 3, 5.3, rand() * 6.28, 45));
+    const r = computeBond(breathing(66, 3, 4, rand() * 6.28, 45), breathing(76, 3, 5.3, rand() * 6.28, 45), { mode: 'classic' });
     sum += r.raw; n++;
   }
   check('breathing independently: bond low on average', sum / n < 0.35, `mean raw=${(sum / n).toFixed(2)}`);
@@ -194,20 +194,20 @@ function breathing(base, amp, periodS, phase0, seconds, jitter = 15) {
   // one missed beat must not look like a huge heart-rate swing
   const A = breathing(66, 5, 10, 0, 45), B = breathing(78, 5, 10, 0, 45);
   const Bmissed = B.filter((_, i) => i !== B.length - 12);
-  const r = computeBond(A, Bmissed);
+  const r = computeBond(A, Bmissed, { mode: 'classic' });
   check('one missed beat: breath score survives', r.C > 0.75, `C=${r.C?.toFixed(2)}`);
 }
 
 // ---- the meter players see ----
 {
-  const m = new BondMeter();
+  const m = new BondMeter({ mode: 'classic' });
   const A = breathing(66, 5, 10, 0, 90), B = breathing(76, 5, 10, 0, 90);
   const all = [...A.map((t) => ['A', t]), ...B.map((t) => ['B', t])].sort((x, y) => x[1] - y[1]);
   let floodedAt = null;
   for (const [who, t] of all) { m.beat(who, t); if (m.flooded && floodedAt === null) floodedAt = t; }
-  check('meter: breathing together floods within 90 s', floodedAt !== null, floodedAt ? `at ${(floodedAt / 1000).toFixed(0)} s, bond ${m.bond.toFixed(2)}` : `bond ${m.bond.toFixed(2)}`);
+  check('classic meter: breathing together floods within 90 s', floodedAt !== null, floodedAt ? `at ${(floodedAt / 1000).toFixed(0)} s, bond ${m.bond.toFixed(2)}` : `bond ${m.bond.toFixed(2)}`);
   for (let i = 0; i < 12; i++) m.tick(true, false); // B lifts finger for 3 s
-  check('meter: fades when a finger is lifted', m.bond < 0.5 && !m.flooded, `bond ${m.bond.toFixed(2)}`);
+  check('classic meter: fades when a finger is lifted', m.bond < 0.5 && !m.flooded, `bond ${m.bond.toFixed(2)}`);
 }
 {
   const m = new BondMeter();
@@ -234,6 +234,95 @@ function breathing(base, amp, periodS, phase0, seconds, jitter = 15) {
     worst = Math.max(worst, peak); if (m.flooded || peak >= m.on) floods++;
   }
   check('meter: 40 random stranger pairs: at most 1 floods by luck', floods <= 1, `${floods} flooded, worst peak ${worst.toFixed(2)}`);
+}
+
+// ---- trend mode (default): coming together + moving together ----
+// beat train whose AVERAGE heart rate can change over time (baseAt(seconds)),
+// with breathing wobble amp (bpm) at periodS, starting at breath phase phase0
+function breathing2(baseAt, amp, periodS, phase0, seconds, jitter = 15) {
+  const out = []; let t = 0, ph = phase0;
+  while (t < seconds * 1000) {
+    out.push(t + (rand() - 0.5) * 2 * jitter);
+    const ibi = 60000 / (baseAt(t / 1000) + amp * Math.sin(ph));
+    ph += 2 * Math.PI * ibi / (periodS * 1000);
+    t += ibi;
+  }
+  return out;
+}
+function runMeter(A, B, opts = {}) {
+  const m = new BondMeter(opts);
+  const all = [...A.map((t) => ['A', t]), ...B.map((t) => ['B', t])].sort((x, y) => x[1] - y[1]);
+  let floodedAt = null, peak = 0;
+  for (const [who, t] of all) { m.beat(who, t); peak = Math.max(peak, m.bond); if (m.flooded && floodedAt === null) floodedAt = t; }
+  return { m, floodedAt, peak };
+}
+const ramp = (from, to, t0, t1) => (t) => from + (to - from) * Math.min(1, Math.max(0, (t - t0) / (t1 - t0)));
+{
+  // the goal: start 14 bpm apart, breathe together with the guide, the faster
+  // heart calms down: averages come together AND move together
+  const A = breathing2(ramp(82, 72, 15, 60), 4, 10, 0, 120), B = breathing2(ramp(68, 70, 15, 60), 4, 10, 0.3, 120);
+  const { floodedAt, m } = runMeter(A, B);
+  check('trend: come together + move together floods', floodedAt !== null && floodedAt < 100000, floodedAt ? `at ${(floodedAt / 1000).toFixed(0)} s, gap ${m.last.gap?.toFixed(1)} bpm, move ${m.last.breath?.toFixed(2)}` : `bond ${m.bond.toFixed(2)}`);
+}
+{
+  // one person on both phones: same heart
+  const A = breathing2(() => 72, 4, 10, 0, 90);
+  const B = A.map((t) => t + (rand() - 0.5) * 20);
+  const { floodedAt } = runMeter(A, B);
+  check('trend: same heart on both phones floods', floodedAt !== null && floodedAt < 60000, floodedAt ? `at ${(floodedAt / 1000).toFixed(0)} s` : 'never');
+}
+{
+  // moving together perfectly, but the averages stay 14 bpm apart: not enough on its own
+  const A = breathing2(() => 82, 4, 10, 0, 120), B = breathing2(() => 68, 4, 10, 0, 120);
+  const { peak, m } = runMeter(A, B);
+  check('trend: moving together but far apart does not flood', peak < 0.9 && peak > 0.45, `peak ${peak.toFixed(2)} (move ${m.last.breath?.toFixed(2)}, conv ${m.last.tempo?.toFixed(2)})`);
+}
+{
+  // averages meet, but breathing on their own: not enough on its own
+  const A = breathing2(ramp(80, 72, 10, 50), 3, 4, 1, 120), B = breathing2(ramp(66, 71, 10, 50), 3, 5.3, 4, 120);
+  const { peak, m } = runMeter(A, B);
+  check('trend: coming together but not moving together does not flood', peak < 0.9, `peak ${peak.toFixed(2)} (move ${m.last.breath?.toFixed(2)}, conv ${m.last.tempo?.toFixed(2)})`);
+}
+{
+  // breathing in opposite phase with close rates: should stay well short
+  const A = breathing2(() => 72, 4, 10, 0, 90), B = breathing2(() => 73, 4, 10, Math.PI, 90);
+  const { peak } = runMeter(A, B);
+  check('trend: opposite breathing does not flood', peak < 0.9, `peak ${peak.toFixed(2)}`);
+}
+{
+  // proportions matter: same timing, but one heart swings 5x more
+  const r1 = computeBond(breathing2(() => 72, 5, 10, 0, 45), breathing2(() => 72, 5, 10, 0, 45));
+  const r2 = computeBond(breathing2(() => 72, 6, 10, 0, 45), breathing2(() => 72, 1.5, 10, 0, 45));
+  check('trend: very different swing sizes score lower', r2.breath !== null && r2.breath < r1.breath * 0.6, `similar ${r1.breath?.toFixed(2)} vs 4x different ${r2.breath?.toFixed(2)}`);
+}
+{
+  // lag tolerance: one heart follows the other 1.5 s later
+  const A = breathing2(() => 72, 4, 10, 0, 60);
+  const B = breathing2(() => 76, 4, 10, -2 * Math.PI * 1.5 / 10, 60);
+  const r = computeBond(A, B);
+  check('trend: 1.5 s lag still counts as moving together', r.breath > 0.8, `move ${r.breath?.toFixed(2)}, lag ${r.lagMs} ms`);
+}
+{
+  let floods = 0, worst = 0;
+  for (let k = 0; k < 40; k++) {
+    const bA = 60 + rand() * 20, pA = 3.5 + rand() * 2;
+    let bB, pB;
+    do { bB = 60 + rand() * 20; pB = 3.5 + rand() * 2; } while (Math.abs(bA - bB) < 4 || Math.abs(pA - pB) < 0.4);
+    const { peak, m } = runMeter(breathing2(() => bA, 2 + rand() * 3, pA, rand() * 6.28, 90), breathing2(() => bB, 2 + rand() * 3, pB, rand() * 6.28, 90));
+    worst = Math.max(worst, peak); if (m.flooded || peak >= 0.9) floods++;
+  }
+  check('trend: 40 random stranger pairs: at most 1 floods by luck', floods <= 1, `${floods} flooded, worst peak ${worst.toFixed(2)}`);
+}
+{
+  // strangers with CLOSE resting rates (the easy case for luck): still rare
+  let floods = 0, worst = 0;
+  for (let k = 0; k < 40; k++) {
+    const bA = 65 + rand() * 10, bB = bA + (rand() - 0.5) * 4;
+    const pA = 3.5 + rand() * 2; let pB; do { pB = 3.5 + rand() * 2; } while (Math.abs(pA - pB) < 0.4);
+    const { peak, m } = runMeter(breathing2(() => bA, 2 + rand() * 3, pA, rand() * 6.28, 90), breathing2(() => bB, 2 + rand() * 3, pB, rand() * 6.28, 90));
+    worst = Math.max(worst, peak); if (m.flooded || peak >= 0.9) floods++;
+  }
+  check('trend: 40 strangers with close resting rates: at most 2 flood by luck', floods <= 2, `${floods} flooded, worst peak ${worst.toFixed(2)}`);
 }
 
 // ---- per-breath feedback (the green dots) ----

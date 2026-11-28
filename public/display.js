@@ -20,12 +20,19 @@
 
   // ---- bond settings from the URL, so it can be tuned on the day without editing code
   const opts = {};
-  for (const k of ['sigma', 'wR', 'wP', 'cFull', 'minWobble', 'rate', 'on', 'off', 'fade']) {
+  for (const k of ['sigma', 'wR', 'wP', 'cFull', 'minWobble', 'rate', 'on', 'off', 'fade', 'sigmaConv', 'wConv', 'wMove', 'moveFull']) {
     if (params.has(k)) opts[k] = Number(params.get(k));
   }
   if (params.has('window')) opts.windowMs = Number(params.get('window')) * 1000;
   if (params.get('breath') === '0') opts.useBreath = false;
+  // ?mode=classic brings back the old scoring (tempo lock OR breathing together)
+  if (params.get('mode') === 'classic') opts.mode = 'classic';
   const meter = new Bond.BondMeter(opts);
+  // the two bars mean different things in the new (trend) scoring
+  if (meter.opts.mode !== 'classic') {
+    const lt = document.getElementById('lblTempo'), lb = document.getElementById('lblBreath');
+    if (lt) lt.textContent = 'closer'; if (lb) lb.textContent = 'together';
+  }
 
   const P = {
     A: { bpm: null, quality: 0, finger: false, present: false, lastBeat: -1e9 },
@@ -203,6 +210,11 @@
       if (flat.length) {
         main = flat.length === 2 ? 'Breathe a little slower and deeper, both of you' : `Player ${flat[0]}: breathe a little slower and deeper`;
         sub = 'We can\'t feel the breath in your heartbeat yet.';
+      } else if (L.mode === 'trend' && L.breath !== null && L.breath >= 0.6 && L.tempo !== null && L.tempo < 0.6 && L.avgA && L.avgB) {
+        // moving together, but the average heart rates are still far apart
+        const faster = L.avgA > L.avgB ? 'A' : 'B';
+        main = 'Moving together ✓ Now bring your heart rates closer';
+        sub = `${faster}'s heart is ${Math.round(L.gap)} bpm faster: ${faster}, make your out-breaths long and slow.`;
       } else if (lastTogether >= 2) {
         main = 'Together! Keep going, the bond is growing';
       } else if (good.length === 2) {
@@ -297,7 +309,9 @@
 
     const f = (x) => (x === null || x === undefined ? '-' : x.toFixed(2));
     $('debug').textContent =
-      `tempo ${f(L.tempo)} = rate match R ${f(L.R)} (${f(L.fA)} vs ${f(L.fB)} bpm), phase lock PLV ${f(L.PLV)}\n` +
+      (L.mode === 'trend'
+        ? `coming together ${f(L.tempo)}: averages ${f(L.avgA)} vs ${f(L.avgB)} bpm (gap ${f(L.gap)}, start gap ${f(meter.gap0)}, progress ${f(L.progress)})   moving together ${f(L.breath)}: r ${f(L.C)} at ${L.lagMs ?? '-'} ms lag, size match ${f(L.amp)}\n`
+        : `tempo ${f(L.tempo)} = rate match R ${f(L.R)} (${f(L.fA)} vs ${f(L.fB)} bpm), phase lock PLV ${f(L.PLV)}\n`) +
       `breath ${f(L.breath)} = heart-rate correlation C ${f(L.C)}   raw ${f(L.raw)}   shared ${((L.spanMs || 0) / 1000).toFixed(0)} s, wobble ${f(L.wobbleA)} / ${f(L.wobbleB)} bpm\n` +
       `clock rtt ${net.rtt ?? '-'} ms · guide ${guide.on ? guide.rate + '/min' : 'off'} · sound ${soundOn ? 'on' : 'off'}${sim ? ' · SIM' : ''}`;
 
@@ -716,13 +730,14 @@
   // ---- simulation mode: two fake hearts with different resting rates.
   // Each one's heart rate wobbles with its own breathing. With the guide on,
   // their breathing is gradually pulled onto the guide's rhythm (like two
-  // people following it), so the "breath" part of the bond rises.
+  // people following it), so the "breath" part of the bond rises, and their
+  // resting rates drift closer (people calm down), so the "closer" part rises.
   if (sim) {
     if (params.has('guide')) setGuide(true, guide.rate);
     P.A.present = P.B.present = true; P.A.finger = P.B.finger = true;
     const S = {
-      A: { base: 64, amp: 5, breathS: 4.3, psi: 0, beatPh: 0 },
-      B: { base: 78, amp: 5, breathS: 5.1, psi: 2, beatPh: 0.4 },
+      A: { base: 64, base0: 64, amp: 5, breathS: 4.3, psi: 0, beatPh: 0 },
+      B: { base: 78, base0: 78, amp: 5, breathS: 5.1, psi: 2, beatPh: 0.4 },
     };
     let lastT = net.serverNow();
     setInterval(() => {
@@ -738,6 +753,12 @@
           omega = 2 * Math.PI / period + 0.0004 * Math.sin(target - s.psi);
         }
         s.psi += omega * dt;
+        // following the guide also calms people: the resting rates drift
+        // towards each other (time constant ~25 s), stopping ~2 bpm apart
+        if (guide.on) {
+          const mid = (S.A.base0 + S.B.base0) / 2, target = mid + (s.base0 > mid ? 1 : -1);
+          s.base += (target - s.base) * (dt / 25000);
+        }
         // heart rate is highest at the end of the in-breath
         const hr = s.base - s.amp * Math.cos(s.psi);
         s.beatPh += (hr / 60000) * dt;

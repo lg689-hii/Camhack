@@ -25,8 +25,11 @@
       if ((s.span || 0) < o.minOverlapMs) return 'warming';
       return 'flat';
     }
-    // the tempo score is capped by the gap in resting rates, so whenever the
-    // breath score exists, it is the one that has to get there
+    // trend mode needs BOTH parts: moving together (breath) AND the averages
+    // coming together (tempo). Moving together well but still far apart = 'far'.
+    if (o.mode === 'trend' && s.breath >= 0.6 && (s.tempo ?? 0) < 0.6) return 'far';
+    // classic: the tempo score is capped by the gap in resting rates, so
+    // whenever the breath score exists, it is the one that has to get there
     return 'lowC';
   }
 
@@ -35,9 +38,10 @@
     warming: 'The run was too short to judge breathing (the breath score needs 10 s of shared heart-rate history).',
     flat: 'Heart rates barely moved with breathing (wobble below minWobble), so the breath score could not count. Try a slower guide (5–6 breaths/min) with deeper breaths, or lower minWobble.',
     lowC: 'Both heart rates wobbled, but not together enough: the correlation C stayed under what "in sync" needs (cFull × on). Compare the breath hit rates: if both follow most breaths but C is still low, the scoring is too strict (try a lower cFull); if one person rarely follows, coach that person.',
+    far: 'Heart rates moved together nicely, but the AVERAGE rates stayed too far apart (trend mode needs both). Coach the faster person to slow down: long, slow out-breaths. Or be more forgiving: raise sigmaConv (bpm), or lower wConv.',
     ok: 'Reached sync for most of the run.',
   };
-  const LABEL = { signal: 'Signal dropouts', warming: 'Still tuning in', flat: 'Heart rate too flat', lowC: 'Breathing not matched', ok: 'In sync' };
+  const LABEL = { signal: 'Signal dropouts', warming: 'Still tuning in', flat: 'Heart rate too flat', lowC: 'Breathing not matched', far: 'Averages too far apart', ok: 'In sync' };
 
   const pct = (xs, p) => { if (!xs.length) return null; const s = xs.slice().sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
   const r2 = (x) => (x === null || x === undefined || !isFinite(x) ? null : Math.round(x * 100) / 100);

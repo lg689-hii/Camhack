@@ -4,9 +4,10 @@ let fail = 0;
 const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${info}`); if (!ok) fail++; };
 
 // two hearts, 8 bpm apart, each with its own breathing wobble (not shared)
-function fakeRun(wobbleA, wobbleB, sharedBreath, seconds = 120) {
+function fakeRun(wobbleA, wobbleB, sharedBreath, seconds = 120, mode = 'classic') {
   const rec = new RunLog.Recorder({});
-  const meterOpts = {};
+  const meterOpts = { mode };
+  if (rec.run && rec.run.meta) rec.run.meta.settings = { ...(rec.run.meta.settings || {}), mode };
   const t0 = 1e6;
   for (const [k, base, amp, period, ph] of [['A', 64, wobbleA, 10000, 0], ['B', 72, wobbleB, sharedBreath ? 10000 : 13700, sharedBreath ? 0 : 1.3]]) {
     let t = t0;
@@ -38,6 +39,8 @@ r = fakeRun(3, 3, false);
 check('wobbling but not together -> "breathing not matched"', r.summary.main === 'lowC', r.summary.verdict + ' C ' + r.summary.C.median);
 r = fakeRun(3, 3, true);
 check('breathing together -> in sync', r.summary.main === 'ok' && r.summary.inSyncSeconds > 0, r.summary.verdict);
+r = fakeRun(3, 3, true, 120, 'trend');
+check('trend mode: breathing together but 8 bpm apart -> "averages too far apart"', r.summary.main === 'far', r.summary.verdict);
 check('what-if replays every variant', r.whatIf.length === RunLog.VARIANTS.length);
 check('CSV has a header and one row', RunLog.toCSV([r]).trim().split('\n').length === 2);
 console.log(fail ? `\n${fail} failed` : '\nall passed');
