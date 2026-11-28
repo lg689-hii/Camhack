@@ -193,18 +193,23 @@
     // one next to the torch: list them so "Switch camera" can cycle through
     try {
       const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
-      backCams = devs.filter((d) => !/front|user|facetime/i.test(d.label));
+      backCams = devs.filter((d) => !FRONT_CAM.test(d.label));
       if (!backCams.length) backCams = devs;
     } catch (e) {}
-    // first start: go straight to the lens that last gave a clear pulse
-    if (!triedRememberedLens) {
+    // Pin ONE physical lens. Asked for "the back camera", iPhones (and some
+    // Androids) hand over a combined multi-lens camera ("Back Dual Wide / Triple
+    // Camera") that swaps lenses by itself as distance and light change, and a
+    // fingertip on the glass is exactly what makes it jump to macro / ultra-wide.
+    // Each jump restarts the pulse. So on the first start: the lens that last
+    // gave a clear pulse if there is one, else the plain main lens.
+    if (!triedRememberedLens && !useScreenLight) {
       triedRememberedLens = true;
-      const rem = store.get('lens');
       const nowLabel = stream.getVideoTracks()[0].label;
-      if (rem && !useScreenLight && rem.label && rem.label !== nowLabel) {
-        const idx = backCams.findIndex((d) => d.label === rem.label);
-        if (idx >= 0) { camIndex = idx; return startCamera(); }
-      }
+      const rem = store.get('lens');
+      let idx = rem && rem.label && !rem.screen && !AUTO_CAM.test(rem.label) ? backCams.findIndex((d) => d.label === rem.label) : -1;
+      if (idx < 0) idx = mainLensIndex();
+      if (idx >= 0 && backCams[idx].label !== nowLabel) { camIndex = idx; return startCamera(); }
+      if (idx >= 0) camIndex = idx;
     }
     $('camname').textContent = `using: ${stream.getVideoTracks()[0].label || 'camera'}` + (backCams.length > 1 ? ` (${camIndex + 1 || 1} of ${backCams.length})` : '');
     $('camswitch').style.display = !useScreenLight && backCams.length > 1 ? '' : 'none';
@@ -380,6 +385,13 @@
   let backCams = [];  // rear cameras on this phone
   let camIndex = -1;  // -1 = let the browser choose
   let triedRememberedLens = false;
+  // camera names (English, German, French, Spanish): the front camera, and
+  // rear cameras that are not the plain main lens (combined multi-lens
+  // cameras that switch by themselves, and the ultra-wide / tele lenses)
+  const FRONT_CAM = /front|user|facetime|vorder|avant|frontal|delantera/i;
+  const AUTO_CAM = /dual|triple/i; // combined cameras: these switch lenses by themselves
+  const OTHER_CAM = /dual|triple|ultra|tele|zoom|macro|depth|infrared|weitwinkel|grand.angle|gran.angular/i;
+  const mainLensIndex = () => backCams.findIndex((d) => d.label && !OTHER_CAM.test(d.label));
   let live = false;   // pulse has settled: beats go to the big screen
   const track = () => (stream ? stream.getVideoTracks()[0] : null);
   function processFrame(t) {
@@ -634,7 +646,7 @@
     if (finger && live && d.quality > 0.6 && track()) {
       const label = track().label;
       const saved = store.get('lens');
-      if (!saved || saved.label !== label || saved.screen !== useScreenLight) store.set('lens', { label, screen: useScreenLight });
+      if (!AUTO_CAM.test(label) && (!saved || saved.label !== label || saved.screen !== useScreenLight)) store.set('lens', { label, screen: useScreenLight });
     }
     render();
   }, 500);
