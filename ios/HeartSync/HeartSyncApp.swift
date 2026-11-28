@@ -1,6 +1,5 @@
 // Heart Sync iPhone app: a thin native wrapper around the phone web page.
-// Paste this whole file into the Xcode project (replacing the generated
-// <Name>App.swift and ContentView.swift). See ios/README.md.
+// Open ios/HeartSync.xcodeproj in Xcode. See ios/README.md.
 
 import SwiftUI
 import WebKit
