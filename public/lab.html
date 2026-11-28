@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Heart Sync Lab: one-phone test</title>
+<style>
+  :root { --bg: #101116; --card: #1a1c24; --line: #2c2f3a; --text: #e8e9ee; --dim: #9a9eab; --good: #3ecf8e; --warn: #f5b041; --bad: #ff5d6c; --accent: #e0245e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  body.screenlight { background: #fff; }
+  main { max-width: 720px; margin: 0 auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+  h1 { font-size: 20px; margin: 4px 0 0; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  p { margin: 0; color: var(--dim); font-size: 14px; line-height: 1.4; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button { font: inherit; font-size: 15px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: #262935; color: var(--text); }
+  button.primary { background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: 0.4; }
+  .small { font-size: 12px; color: var(--dim); font-family: ui-monospace, monospace; }
+  #live { display: grid; grid-template-columns: 96px 1fr; gap: 12px; align-items: center; }
+  #lens { width: 96px; height: 96px; border-radius: 50%; overflow: hidden; border: 3px solid var(--line); background: #000; }
+  #lens video { width: 100%; height: 100%; object-fit: cover; }
+  .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-size: 13px; }
+  .chk::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--dim); }
+  .chk.good::before { background: var(--good); } .chk.warn::before { background: var(--warn); } .chk.bad::before { background: var(--bad); }
+  canvas.plot { width: 100%; height: 130px; background: #0b0c10; border-radius: 8px; display: block; }
+  #livebpm { font-size: 34px; font-weight: 700; }
+  #progress { height: 8px; background: #262935; border-radius: 4px; overflow: hidden; }
+  #progressfill { height: 100%; width: 0; background: var(--accent); }
+  #headline { font-size: 15px; font-weight: 600; line-height: 1.4; padding: 10px; border-radius: 8px; }
+  #headline.good { background: rgba(62,207,142,0.15); color: var(--good); }
+  #headline.warn { background: rgba(245,176,65,0.15); color: var(--warn); }
+  #headline.bad { background: rgba(255,93,108,0.15); color: var(--bad); }
+  ul { margin: 6px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.45; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 5px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 500; }
+  .legend { font-size: 12px; color: var(--dim); margin-top: 4px; }
+  .legend b { font-weight: 600; }
+  input[type=number] { font: inherit; width: 80px; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: #0b0c10; color: var(--text); }
+  #grab, .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Heart Sync Lab</h1>
+  <p>One-phone test bench. It checks the camera, finger and light, records 30 seconds, then runs three different heart-rate methods on the same recording and tells you whether the problem is the <b>signal</b> (sensing) or the <b>maths</b> (detector).</p>
+
+  <section class="card">
+    <h2>1. Camera</h2>
+    <div class="row">
+      <button id="start" class="primary">Start camera</button>
+      <button id="lensBtn" disabled>Switch lens</button>
+      <button id="lightBtn" disabled>Use front camera + screen light</button>
+      <button id="lockBtn" disabled>Lock exposure</button>
+    </div>
+    <div id="caminfo" class="small" style="margin-top:8px"></div>
+  </section>
+
+  <section class="card">
+    <h2>2. Live checks <span class="small">(cover the camera and torch with a fingertip, rest the phone flat)</span></h2>
+    <div id="live">
+      <div id="lens"><video id="video" playsinline muted autoplay></video></div>
+      <div>
+        <div id="livebpm">--</div>
+        <div class="checks">
+          <div class="chk" id="cCov">Lens covered</div>
+          <div class="chk" id="cBright">Brightness</div>
+          <div class="chk" id="cSatR">Red not clipped</div>
+          <div class="chk" id="cSatG">Green not clipped</div>
+          <div class="chk" id="cMove">Holding still</div>
+          <div class="chk" id="cFps">Frame rate</div>
+        </div>
+      </div>
+    </div>
+    <canvas class="plot" id="liveplot" style="margin-top:8px"></canvas>
+    <div class="legend">Live cleaned signal (green channel). You want a regular wave: one bump per heartbeat.</div>
+  </section>
+
+  <section class="card">
+    <h2>3. Run a 30 s test</h2>
+    <p>Optional but useful: someone else counts your pulse at the wrist for the same 30 s. Enter the count afterwards for a real-world reference.</p>
+    <div class="row" style="margin-top:8px">
+      <button id="runBtn" class="primary" disabled>Run 30 s test</button>
+      <label class="small">Beats counted in 30 s: <input type="number" id="refCount" min="0" max="150" placeholder="e.g. 36"></label>
+    </div>
+    <div id="progress" style="margin-top:10px"><div id="progressfill"></div></div>
+    <div id="runmsg" class="small" style="margin-top:6px"></div>
+  </section>
+
+  <section class="card hidden" id="report">
+    <h2>4. Report</h2>
+    <div id="headline"></div>
+    <ul id="problems"></ul>
+    <ul id="notes"></ul>
+
+    <h2 style="margin-top:14px">Three methods on the same recording</h2>
+    <table id="methods"></table>
+    <canvas class="plot" id="bpmplot" style="margin-top:8px"></canvas>
+    <div class="legend"><b style="color:#ff5d6c">red</b> current detector · <b style="color:#3ecf8e">green</b> with spike repair · <b style="color:#5aa9ff">blue</b> rhythm-based · dashed: your count</div>
+
+    <h2 style="margin-top:14px">The signal</h2>
+    <canvas class="plot" id="sigplot"></canvas>
+    <div class="legend">Cleaned signal (best channel). White ticks: detected beats. Orange: beats the spike repair fixed. Red bands: sudden brightness jumps (movement / exposure).</div>
+    <canvas class="plot" id="specplot" style="margin-top:8px"></canvas>
+    <div class="legend">Spectrum (best channel). A real pulse is one tall narrow peak; noise is a flat floor. "Clarity" = peak height over the floor.</div>
+    <canvas class="plot" id="rawplot" style="margin-top:8px"></canvas>
+    <div class="legend">Raw brightness: <b style="color:#ff5d6c">red</b> and <b style="color:#3ecf8e">green</b> channels (each scaled to fit). Steps = movement or exposure changes.</div>
+
+    <div class="row" style="margin-top:10px">
+      <button id="dlBtn">Download recording</button>
+      <button id="shareBtn" class="hidden">Share recording</button>
+    </div>
+  </section>
+
+  <section class="card hidden" id="trials">
+    <h2>Trials this session</h2>
+    <p>Change one thing at a time (lens, torch vs screen light, exposure lock, finger, pressure) and compare.</p>
+    <table id="trialtable"></table>
+  </section>
+
+  <canvas id="grab" width="40" height="30"></canvas>
+</main>
+<script src="ppg.js"></script>
+<script src="lab-algos.js"></script>
+<script src="lab.js"></script>
+</body>
+</html>
