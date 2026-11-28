@@ -38,6 +38,17 @@
     return x.map((_, i) => { const u = (2 * i) / (n - 1) - 1; return coef[0] + coef[1] * u + coef[2] * u * u + coef[3] * u * u * u; });
   }
 
+  // Gaussian smoothing (sigma in samples), edges handled by renormalising
+  function gaussSmooth(x, sigma) {
+    const R = Math.ceil(3 * sigma), k = [];
+    for (let j = -R; j <= R; j++) k.push(Math.exp(-(j * j) / (2 * sigma * sigma)));
+    return x.map((_, i) => {
+      let s = 0, w = 0;
+      for (let j = -R; j <= R; j++) { const q = i + j; if (q >= 0 && q < x.length) { s += k[j + R] * x[q]; w += k[j + R]; } }
+      return s / w;
+    });
+  }
+
   class PPGDetector {
     constructor(opts = {}) {
       this.baselineMs = opts.baselineMs ?? 1500;   // drift-removal window
@@ -58,6 +69,7 @@
 
     reset() {
       this.raw = [];        // [{t, v}] last baselineMs of raw samples
+      this.rawLong = [];    // [{t, v}] last ~6 s of raw samples, for the rhythm rate
       this.hp = [];         // [{t, v}] drift-removed samples, for smoothing
       this.hp2 = [];        // [{t, v}] once-smoothed samples
       this.sig = [];        // [{t, v}] cleaned signal (last ~6 s), for plotting
@@ -73,6 +85,9 @@
       this.rhythmBpm = null; // rate from the rhythm of the last 6 s
       this.rhythmStrength = 0; // 0..1: how strongly the signal repeats
       this.lastRhythmT = 0;
+      this.shownBpm = null;  // the rate actually shown, after the jump guard
+      this.pendingBpm = null; // a big jump we're waiting to confirm
+      this.lastT = 0;
     }
 
     // Push one sample. t in ms, v = mean brightness. Returns a beat
@@ -81,11 +96,14 @@
     // treat it as a beat that happened just before this one.
     push(t, v) {
       if (this.firstT === null) this.firstT = t;
+      this.lastT = t;
       // 1. remove slow drift (finger pressure, exposure changes): fit a
       //    straight line to the last baselineMs and subtract its value now.
       //    (A plain moving average lags behind a drifting signal; a line fit doesn't.)
       this.raw.push({ t, v });
       while (this.raw.length && this.raw[0].t < t - this.baselineMs) this.raw.shift();
+      this.rawLong.push({ t, v });
+      while (this.rawLong.length && this.rawLong[0].t < t - this.rhythmWinMs - 200) this.rawLong.shift();
       let st = 0, sv = 0, stt = 0, stv = 0;
       const N = this.raw.length;
       for (const s of this.raw) { const x = s.t - t; st += x; sv += s.v; stt += x * x; stv += x * s.v; }
@@ -194,7 +212,11 @@
     // missed or extra beat barely changes the answer.
     _updateRhythm(t) {
       this.rhythmBpm = null; this.rhythmStrength = 0;
-      const sig = this.sig.filter((p) => p.t >= t - this.rhythmWinMs);
+      // Work from the RAW samples, cleaned here with filters that look both
+      // ways in time. (The live-cleaned signal's drift removal slightly
+      // amplifies noise around 0.9 Hz, which at 105-110 bpm is exactly half
+      // the heart rate and fakes a "repeats every 2 beats" pattern.)
+      const sig = this.rawLong.filter((p) => p.t >= t - this.rhythmWinMs);
       if (sig.length < 20 || sig[sig.length - 1].t - sig[0].t < 4000) return;
       if (sig[0].t - this.firstT < this.warmupMs - 500 && t - this.firstT < this.warmupMs + 4000) return; // settling junk still in the window
       // resample onto an even 30 Hz grid
@@ -210,7 +232,16 @@
       // remove slow drift across the window (fit and subtract a smooth cubic
       // curve): leftover drift otherwise makes the rate read a little high
       const trend = cubicFit(x);
-      let e0 = 0; for (let i = 0; i < n; i++) { x[i] -= trend[i]; e0 += x[i] * x[i]; }
+      for (let i = 0; i < n; i++) x[i] -= trend[i];
+      // then remove anything slower than ~0.5 Hz (a smooth Gaussian high-pass:
+      // unlike a moving average it can't wipe out any particular heart rate).
+      // Without this, slow wander buries the one-beat match and the two-beat
+      // match wins, which shows up as the rate halving.
+      const slow = gaussSmooth(x, 0.4 * fs);
+      for (let i = 0; i < n; i++) x[i] -= slow[i];
+      // and smooth away frame-to-frame noise (sigma 60 ms keeps the beat shape)
+      const sm = gaussSmooth(x, 0.06 * fs);
+      let e0 = 0; for (let i = 0; i < n; i++) { x[i] = -sm[i]; e0 += x[i] * x[i]; }
       if (e0 <= 0) return;
       const lagMin = Math.round(0.33 * fs), lagMax = Math.min(Math.round(1.5 * fs), n - 10);
       // average over the overlapping part only (dividing every shift by the
@@ -220,14 +251,18 @@
       let best = -1, bestV = -Infinity;
       for (let L = lagMin; L <= lagMax; L++) if (ac[L] > bestV) { bestV = ac[L]; best = L; }
       if (best < 0) return;
-      // the best match might be TWO or THREE beats (reading half/third the
-      // rate): if there's a nearly-as-good match at 1/2 or 1/3 of that shift, use it
+      // The best match might be TWO or THREE beats (reading half/third the
+      // rate): a signal that repeats every beat also repeats every 2 beats,
+      // and at fast heart rates the 2-beat match can score slightly higher.
+      // So if there's a clear match at 1/3 or 1/2 of that shift, use it.
       for (const k of [3, 2]) {
         const c0 = Math.round(best / k);
         if (c0 < lagMin) continue;
         let cb = -1, cv0 = -Infinity;
-        for (let L = Math.max(lagMin, c0 - 2); L <= Math.min(lagMax, c0 + 2); L++) if (ac[L] > cv0) { cv0 = ac[L]; cb = L; }
-        if (cb > 0 && ac[cb] >= ac[cb - 1] && ac[cb] >= ac[cb + 1] && cv0 > 0.85 * bestV) { best = cb; bestV = cv0; break; }
+        const w = Math.max(2, Math.round(0.1 * c0)); // search +-10% around it
+        for (let L = Math.max(lagMin, c0 - w); L <= Math.min(lagMax, c0 + w); L++) if (ac[L] > cv0) { cv0 = ac[L]; cb = L; }
+        const isPeak = cb > 0 && ac[cb] >= ac[cb - 1] && ac[cb] >= ac[cb + 1];
+        if (isPeak && cv0 > 0.5 * bestV && cv0 > 0.1) { best = cb; bestV = cv0; break; }
       }
       const pa = ac[best - 1], pb = ac[best], pc = ac[best + 1];
       const cv = pa - 2 * pb + pc;
@@ -236,10 +271,37 @@
       this.rhythmStrength = Math.max(0, pb);
     }
 
-    // show the rhythm rate when the signal clearly repeats, else beat intervals
+    // Which rate to show:
+    //  1. the rhythm rate when the signal clearly repeats, else beat intervals
+    //     (halving is prevented inside _updateRhythm; an extra cross-check
+    //     against beat intervals was tried and made things worse, because
+    //     beat counting double-counts more often than the rhythm halves)
+    //  2. jump guard: a sudden change of more than 20% is only shown once it
+    //     has lasted 3 s (real heart rates don't jump like that; glitches do)
     _chooseBpm() {
-      if (this.rhythmBpm && this.rhythmStrength > 0.3 && this.amp >= this.minAmp) this.bpm = this.rhythmBpm;
-      else this.bpm = this.ibiBpm;
+      let c = null;
+      const now0 = this.lastT;
+      if (this.rhythmBpm && this.rhythmStrength >= 0.25 && this.amp >= this.minAmp) {
+        c = this.rhythmBpm; this.rhythmGoodAt = now0;
+      } else if (this.shownBpm && now0 - (this.rhythmGoodAt || 0) < 5000) {
+        c = this.shownBpm; // brief weak patch: hold the last good rhythm reading
+      } else if (this.ibiBpm && this.quality > 0.4) c = this.ibiBpm; // no rhythm yet / for a while
+      const now = this.lastT;
+      if (c === null) {
+        // nothing to go on right now: keep showing the last rate for up to 3 s
+        // (brief dropouts are common), then blank it
+        if (this.shownBpm && now - (this.shownAt || 0) < 3000) { this.bpm = this.shownBpm; return; }
+        this.bpm = this.shownBpm = null; this.pendingBpm = null; return;
+      }
+      this.shownAt = now;
+      if (!this.shownBpm || Math.abs(c / this.shownBpm - 1) <= 0.2) {
+        this.shownBpm = c; this.pendingBpm = null;
+      } else if (!this.pendingBpm || Math.abs(c / this.pendingBpm.bpm - 1) > 0.15) {
+        this.pendingBpm = { bpm: c, since: now }; // a big jump: wait and see
+      } else if (now - this.pendingBpm.since >= 3000) {
+        this.shownBpm = c; this.pendingBpm = null; // it lasted: it's real
+      }
+      this.bpm = this.shownBpm;
     }
 
     _updateStats() {

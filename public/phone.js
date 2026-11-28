@@ -4,7 +4,13 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
-  let player = params.get('p') === 'B' ? 'B' : 'A';
+  // small saved settings: survive a reload or reopening the page
+  const store = {
+    get(k) { try { return JSON.parse(localStorage.getItem('hs.' + k)); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem('hs.' + k, JSON.stringify(v)); } catch (e) {} },
+  };
+  // the QR code / URL decides the player; otherwise reuse the last one
+  let player = params.get('p') === 'B' ? 'B' : params.get('p') === 'A' ? 'A' : (store.get('player') === 'B' ? 'B' : 'A');
 
   const video = $('video');
   const grab = $('grab');
@@ -49,6 +55,7 @@
 
   function setPlayer(p) {
     player = p;
+    store.set('player', p);
     history.replaceState(null, '', `?p=${p}`);
     $('pA').classList.toggle('on', p === 'A');
     $('pB').classList.toggle('on', p === 'B');
@@ -79,6 +86,16 @@
       backCams = devs.filter((d) => !/front|user|facetime/i.test(d.label));
       if (!backCams.length) backCams = devs;
     } catch (e) {}
+    // first start: go straight to the lens that last gave a clear pulse
+    if (!triedRememberedLens) {
+      triedRememberedLens = true;
+      const rem = store.get('lens');
+      const nowLabel = stream.getVideoTracks()[0].label;
+      if (rem && !useScreenLight && rem.label && rem.label !== nowLabel) {
+        const idx = backCams.findIndex((d) => d.label === rem.label);
+        if (idx >= 0) { camIndex = idx; return startCamera(); }
+      }
+    }
     $('camname').textContent = `using: ${stream.getVideoTracks()[0].label || 'camera'}` + (backCams.length > 1 ? ` (${camIndex + 1 || 1} of ${backCams.length})` : '');
     $('camswitch').style.display = !useScreenLight && backCams.length > 1 ? '' : 'none';
     video.srcObject = stream;
@@ -97,6 +114,7 @@
     video.classList.toggle('mirror', useScreenLight);
     det.r.reset(); det.g.reset();
     keepAwake();
+    live = false;
     if (!looping) { looping = true; loop(); } // one frame loop, even if the camera is restarted
   }
   function showMeasuring() {
@@ -118,6 +136,12 @@
 
   $('takeback').onclick = () => { replaced = false; net.reconnect(); render(); };
 
+  const remLens = store.get('lens');
+  if (remLens && remLens.screen) {
+    useScreenLight = true;
+    document.body.classList.add('screenlight');
+    $('screenlight').textContent = 'Back to rear camera + torch';
+  }
   $('start').onclick = () => { showMeasuring(); startCamera(); };
   $('camswitch').style.display = 'none';
   $('camswitch').onclick = () => {
@@ -147,6 +171,9 @@
   let lastFingerSeen = 0;
   let backCams = [];  // rear cameras on this phone
   let camIndex = -1;  // -1 = let the browser choose
+  let triedRememberedLens = false;
+  let live = false;   // pulse has settled: beats go to the big screen
+  const track = () => (stream ? stream.getVideoTracks()[0] : null);
   function processFrame(t) {
     if (!video.videoWidth || t - lastFrameT < 20) return; // rAF fallback: cap ~50 fps
     lastFrameT = t;
@@ -181,7 +208,7 @@
     if (nowFinger) lastFingerSeen = t;
     if (nowFinger && !finger) { finger = true; diag.fingerSince = t; }
     if (!nowFinger && finger && t - lastFingerSeen > 800) {
-      finger = false; diag.fingerSince = null; det.r.reset(); det.g.reset();
+      finger = false; diag.fingerSince = null; det.r.reset(); det.g.reset(); live = false;
     }
     if (!finger || !nowFinger) { drawWave(); return; }
 
@@ -201,7 +228,11 @@
     diag.lastBeatAt = beat.t;
     $('heart').classList.add('beat'); $('lens').classList.add('beat');
     setTimeout(() => { $('heart').classList.remove('beat'); $('lens').classList.remove('beat'); }, 120);
-    if (beat.bpm) {
+    // "live" = a few clean, regular beats in a row. Until then the big
+    // screen isn't fed, so its heart doesn't twitch on a finger still settling
+    const d = current();
+    if (!live && beat.bpm && d.quality >= 0.5 && d.ibis.length >= 4) live = true;
+    if (live && beat.bpm) {
       if (beat.filled) net.send({ type: 'beat', t: beat.filled + net.offset, bpm: beat.bpm, quality: beat.quality, filled: true }); // repaired missed beat
       net.send({ type: 'beat', t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality });
     }
@@ -298,7 +329,13 @@
       rawBatch = [];
     }
     const d = current();
-    net.send({ type: 'status', finger, bpm: finger ? d.bpm : null, quality: finger ? d.quality : 0, torch: useScreenLight ? 'screen' : torch });
+    net.send({ type: 'status', finger, live, bpm: finger && live ? d.bpm : null, quality: finger ? d.quality : 0, torch: useScreenLight ? 'screen' : torch });
+    // remember this lens/light once it has given a clear pulse
+    if (finger && live && d.quality > 0.6 && track()) {
+      const label = track().label;
+      const saved = store.get('lens');
+      if (!saved || saved.label !== label || saved.screen !== useScreenLight) store.set('lens', { label, screen: useScreenLight });
+    }
     render();
   }, 500);
 

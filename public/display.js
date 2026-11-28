@@ -262,7 +262,7 @@
         !p.present ? '' :
         !p.finger ? 'place finger on camera' :
         !live(k) ? 'finding pulse…' :
-        p.quality < 0.4 ? 'hold still' : '';
+        p.quality < 0.4 ? 'hold still' : 'pulse found ✓';
     }
     const c = coach();
     const pct = c.pct;
