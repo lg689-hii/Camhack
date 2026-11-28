@@ -2,7 +2,7 @@
 // Feeds synthetic fingertip signals into the beat detector and synthetic
 // beat trains into the bond maths, and checks the answers.
 const { PPGDetector } = require('../public/ppg.js');
-const { computeBond, hrCoherence, BondMeter } = require('../public/bond.js');
+const { computeBond, hrCoherence, breathFollow, BondMeter } = require('../public/bond.js');
 
 let failures = 0;
 function check(name, ok, detail) {
@@ -175,7 +175,46 @@ function breathing(base, amp, periodS, phase0, seconds, jitter = 15) {
   const all = [...A.map((t) => ['A', t]), ...B.map((t) => ['B', t])].sort((x, y) => x[1] - y[1]);
   let peak = 0;
   for (const [who, t] of all) { m.beat(who, t); peak = Math.max(peak, m.bond); }
-  check('meter: strangers breathing on their own never flood', peak < 0.9, `peak ${peak.toFixed(2)}`);
+  check('meter: strangers breathing on their own never flood', peak < m.on, `peak ${peak.toFixed(2)}`);
+}
+{
+  // must not flood by luck: 40 random pairs breathing on their own, at clearly
+  // different breathing rates (> 0.4 s apart) and heart rates (> 4 bpm apart)
+  let floods = 0, worst = 0;
+  for (let k = 0; k < 40; k++) {
+    const m = new BondMeter();
+    const bA = 60 + rand() * 20, pA = 3.5 + rand() * 2;
+    let bB, pB;
+    do { bB = 60 + rand() * 20; pB = 3.5 + rand() * 2; } while (Math.abs(bA - bB) < 4 || Math.abs(pA - pB) < 0.4);
+    const A = breathing(bA, 2 + rand() * 3, pA, rand() * 6.28, 90);
+    const B = breathing(bB, 2 + rand() * 3, pB, rand() * 6.28, 90);
+    const all = [...A.map((t) => ['A', t]), ...B.map((t) => ['B', t])].sort((x, y) => x[1] - y[1]);
+    let peak = 0;
+    for (const [who, t] of all) { m.beat(who, t); peak = Math.max(peak, m.bond); }
+    worst = Math.max(worst, peak); if (m.flooded || peak >= m.on) floods++;
+  }
+  check('meter: 40 random stranger pairs: at most 1 floods by luck', floods <= 1, `${floods} flooded, worst peak ${worst.toFixed(2)}`);
+}
+
+// ---- per-breath feedback (the green dots) ----
+{
+  // heart rate highest at the end of the in-breath (halfway through the cycle)
+  const A = breathing(70, 5, 10, -Math.PI / 2, 40);
+  const r = breathFollow(A, 20000, 10000);
+  check('breath followed: green dot', r && r.good, `corr=${r?.corr.toFixed(2)} swing=${r?.swing.toFixed(1)}`);
+  const late = breathing(70, 5, 10, -Math.PI / 2 - 0.9, 40); // heart lags the breath by ~1.4 s
+  const r2 = breathFollow(late, 20000, 10000);
+  check('breath followed with the heart lagging: green dot', r2 && r2.good, `corr=${r2?.corr.toFixed(2)} lag=${r2?.lag}`);
+  const anti = breathing(70, 5, 10, Math.PI / 2, 40); // the opposite way round
+  const r3 = breathFollow(anti, 20000, 10000);
+  check('breathing against the guide: no dot', r3 && !r3.good, `corr=${r3?.corr.toFixed(2)}`);
+  const flat = train(70, 40, 0, 10);
+  const r4 = breathFollow(flat, 20000, 10000);
+  check('flat heart rate: no dot', r4 && !r4.good, `swing=${r4?.swing.toFixed(1)}`);
+  let good = 0;
+  for (let k = 0; k < 30; k++) { const r = breathFollow(breathing(70, 3, 4 + rand(), rand() * 6.28, 40), 20000, 10000); if (r && r.good) good++; }
+  check('own fast breathing: rarely a dot', good <= 6, `${good}/30 got a dot`);
+  check('no beats: no verdict', breathFollow([], 20000, 10000) === null);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');

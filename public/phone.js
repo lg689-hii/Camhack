@@ -22,6 +22,7 @@
   let lastRGB = [0, 0, 0];
   let guide = { on: false, rate: 6, t0: 0 };
   let replaced = false;
+  let coach = null, coachAt = 0; // the big screen's instructions for us
   let wakeLock = null;
   // raw brightness samples, sent in batches so sessions can be re-analysed later
   let rawBatch = [];
@@ -42,6 +43,7 @@
 
   function onMessage(m) {
     if (m.type === 'guide') guide = m;
+    if (m.type === 'coach') { coach = m; coachAt = performance.now(); renderCoach(); }
     if (m.type === 'replaced') { replaced = true; render(); }
   }
 
@@ -321,6 +323,23 @@
     wctx.fillStyle = '#fff';
     for (const bt of current().beats) if (bt >= t0) wctx.fillRect(((bt - t0) / 5000) * W - 1, 0, 2, 10);
   }
+
+  // what the big screen says about this player: the bond, what to do now,
+  // and a dot per recent breath (green = your heart followed it)
+  function renderCoach() {
+    const el = $('coach');
+    const mine = coach && coach[player];
+    const fresh = coach && performance.now() - coachAt < 5000;
+    el.classList.toggle('on', !!(mine && fresh && stream && !replaced));
+    if (!mine) return;
+    el.classList.toggle('sync', !!coach.flooded);
+    $('coachbond').textContent = coach.bond + '%';
+    $('coachfill').style.width = coach.bond + '%';
+    $('coachtext').textContent = mine.text || '';
+    const b = Array.isArray(mine.breaths) ? mine.breaths : [];
+    $('coachdots').innerHTML = b.length ? 'your breaths: ' + b.map((g) => `<i class="${g ? 'good' : ''}"></i>`).join('') : '';
+  }
+  setInterval(renderCoach, 1000);
 
   // breathing guide: the same rhythm as the big screen, from the server clock
   function drawGuide() {

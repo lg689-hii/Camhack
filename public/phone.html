@@ -56,6 +56,18 @@
   #guidetext { font-size: 20px; margin-bottom: 6px; color: var(--blue); }
   #guidebar { height: 12px; background: var(--card); border-radius: 6px; overflow: hidden; }
   #guidefill { height: 100%; width: 0; background: var(--blue); }
+  #coach { width: 100%; background: var(--card); border-radius: 14px; padding: 12px 14px; display: none; text-align: left; }
+  #coach.on { display: block; }
+  #coach.sync { background: #5a1023; }
+  #coachtop { display: flex; justify-content: space-between; align-items: baseline; }
+  #coachbond { font-size: 30px; font-weight: 700; }
+  #coachlabel { font-size: 13px; letter-spacing: 2px; color: var(--muted); }
+  #coachtext { font-size: 17px; margin: 6px 0 8px; line-height: 1.35; }
+  #coachbar { height: 8px; background: rgba(0,0,0,0.3); border-radius: 4px; overflow: hidden; }
+  #coachfill { height: 100%; width: 0; background: linear-gradient(90deg, #7c4dff, var(--accent)); transition: width 0.4s; }
+  #coachdots { display: flex; gap: 7px; margin-top: 10px; min-height: 12px; align-items: center; font-size: 12px; color: var(--muted); }
+  #coachdots i { width: 12px; height: 12px; border-radius: 50%; background: #555; display: block; }
+  #coachdots i.good { background: var(--ok); }
   details { width: 100%; text-align: left; color: var(--muted); }
   summary { font-size: 13px; cursor: pointer; }
   .small { font-size: 12px; font-family: ui-monospace, monospace; line-height: 1.5; }
@@ -113,6 +125,12 @@
   <ul id="tips"></ul>
   <button id="takeback" class="plain" style="display:none">Use this phone instead</button>
   <div id="guide" style="display:none"><div id="guidetext"></div><div id="guidebar"><div id="guidefill"></div></div></div>
+  <div id="coach">
+    <div id="coachtop"><span id="coachlabel">BOND</span><span id="coachbond">0%</span></div>
+    <div id="coachbar"><div id="coachfill"></div></div>
+    <div id="coachtext"></div>
+    <div id="coachdots"></div>
+  </div>
   <canvas id="wave" width="480" height="70"></canvas>
   <button id="screenlight" class="plain">No torch? Use front camera + screen light</button>
   <button id="camswitch" class="plain">Switch camera (phones with several lenses)</button>

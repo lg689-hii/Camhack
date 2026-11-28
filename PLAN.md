@@ -55,11 +55,13 @@ There are two ways to be in sync, and the bond takes whichever is stronger.
 
 **Breath:** the heart rates rise and fall *together*.
 - Heart rate speeds up on every in-breath and slows on every out-breath (respiratory sinus arrhythmia). Two people breathing together get matching wobbles in heart rate, even if their resting rates are far apart.
-- C = correlation of the two heart-rate curves over the last 30 s. Each curve is resampled at 4 Hz with its slow trend removed, and missed or extra beats are dropped. C needs at least 15 s of shared data and a wobble of at least 0.7 bpm on both sides; otherwise there's no breath score.
-- breath = clamp(C / 0.85, 0, 1)
+- C = correlation of the two heart-rate curves over the last 30 s. Each curve is resampled at 4 Hz with its slow trend removed, and missed or extra beats are dropped. C needs at least 10 s of shared data and a wobble of at least 0.7 bpm on both sides; otherwise there's no breath score.
+- breath = clamp(C / 0.8, 0, 1)
 
-**raw** = max(tempo, breath). The displayed bond moves 15% of the way to the raw value on each beat.
+**raw** = max(tempo, breath). The displayed bond moves 20% of the way to the raw value on each beat.
 - The bond fades if a heart goes quiet for 3 s. The red flood turns on at ≥ 90% and off below 80%.
+- **Per-breath feedback (green dots):** after each breath of the guide, each person's heart-rate curve over that breath is compared with the guide's shape (highest at the end of the in-breath, allowing the heart to lag by up to 2 s). Correlation ≥ 0.5 and a swing of ≥ 2 bpm earn a green dot. This is only feedback, so players feel progress every ~10 s; the bond itself still comes from C.
+- **Settings check (synthetic):** with these values, pairs following the guide flood in a median ~16 s, and about 1 in 100 pairs breathing clearly differently floods by luck. The old values (15 s, 0.85, 15%) took ~22 s with no chance floods. Real data may need different values.
 - Every number above can be changed from the display URL (`?sigma=6&cFull=0.8…`) or in `tools/analyse.js`.
 
 **Why two paths?** With tempo alone, the score is set almost entirely by the two *resting* heart rates, which people can't really change. Simulated pairs breathing perfectly together scored 97% when their resting rates matched, 44% at 4 bpm apart and 13% at 10 bpm apart. Most pairs could never win. The breath path makes "breathe together" the way to win, and the guide gives people something to do. On synthetic data, pairs breathing together reach "IN SYNC" in about 20–30 s whatever their resting rates. Pairs breathing on their own average about 0.15. **This still has to be checked on real people** (see the test protocol).
@@ -107,6 +109,7 @@ There are two ways to be in sync, and the bond takes whichever is stronger.
 - [x] Plan confirmed by the team
 - [x] Draft pushed
 - [x] Draft improved: breath-based bond, breathing guide, recordings + analysis/replay tools, sound, phone slot fixes. Tested end to end in headless Chrome with a fake camera.
+- [x] Clearer game: step checklist, auto-starting guide, "tuning in" countdown, green dot per followed breath (big screen and phones), coaching line that says why the bond isn't moving, one meter with milestones, hearts drawing together, slightly easier settings
 - [ ] Draft tested on real phones (record it, then tune with `tools/analyse.js`)
 - [ ] Final
 - [ ] Cloudflare auto-deploy connected (one-time dashboard setup, see README)

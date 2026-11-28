@@ -12,9 +12,14 @@ const url = process.argv[4] || 'ws://localhost:3000/ws';
 
 const ws = new WebSocket(url);
 let guide = { on: false, rate: 6, t0: 0 };
+let lastCoach = '';
 ws.on('message', (d) => {
   const m = JSON.parse(d);
   if (m.type === 'guide') { guide = m; console.log(`guide ${m.on ? 'on, ' + m.rate + '/min' : 'off'}`); }
+  if (m.type === 'coach' && m[player]) {
+    const line = `bond ${m.bond}% · ${m[player].text} · breaths ${m[player].breaths.map((g) => (g ? '●' : '○')).join('')}`;
+    if (line !== lastCoach) { lastCoach = line; console.log(line); }
+  }
   if (m.type === 'replaced') { console.log('another phone took this slot'); process.exit(0); }
 });
 ws.on('open', () => {

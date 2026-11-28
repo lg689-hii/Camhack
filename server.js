@@ -12,6 +12,7 @@
 //   phone  -> {type:'samples', data:[[t, r, g, b], ...]}   raw brightness (t in server time), recorded only
 //   display-> {type:'guide', on, rate}          breathing guide (rate = breaths/min)
 //   display-> {type:'mark', label}              marks a moment in the recording
+//   display-> {type:'coach', bond, stage, flooded, A:{text, breaths}, B:{...}}   relayed to the phones (not recorded)
 //   server -> display: the same beat/status messages with `player` added,
 //             plus {type:'presence', A:bool, B:bool}
 //   server -> everyone: {type:'guide', on, rate, t0}   t0 = server time the guide started
@@ -125,6 +126,10 @@ wss.on('connection', (ws) => {
         guide = { type: 'guide', on: !!m.on, rate, t0: Date.now() };
         toEveryone(guide);
         record(guide);
+      } else if (m.type === 'coach') {
+        const s = JSON.stringify(m);
+        if (s.length > 4000) return;
+        for (const p of ['A', 'B']) if (phones[p] && phones[p].readyState === 1) phones[p].send(s);
       } else if (m.type === 'mark') {
         const label = String(m.label || 'mark').slice(0, 80);
         console.log(`mark: ${label}`);

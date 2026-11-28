@@ -26,9 +26,9 @@
     wR: 0.6,         // tempo = wR*R + wP*PLV
     wP: 0.4,
     windowMs: 30000, // breath: how much heart-rate history to correlate
-    minOverlapMs: 15000, // breath: need at least this much shared history
+    minOverlapMs: 10000, // breath: need at least this much shared history
     minWobble: 0.7,  // breath: each heart rate must wobble at least this much (bpm, std)
-    cFull: 0.85,     // breath: correlation that counts as 100%
+    cFull: 0.8,      // breath: correlation that counts as 100%
     useBreath: true,
   };
 
@@ -130,7 +130,7 @@
     const end = Math.min(sA[sA.length - 1].t, sB[sB.length - 1].t);
     const start = Math.max(sA[0].t, sB[0].t, end - o.windowMs);
     const span = end - start;
-    if (span < o.minOverlapMs) return null;
+    if (span < o.minOverlapMs) return { C: null, wobbleA: null, wobbleB: null, spanMs: span, warming: true };
 
     const step = 250; // resample both curves onto the same 4 Hz grid
     const ya = [], yb = [];
@@ -151,13 +151,14 @@
   function computeBond(beatsA, beatsB, opts = {}) {
     const o = { ...DEFAULTS, ...opts };
     const fA = rateFromBeats(beatsA), fB = rateFromBeats(beatsB);
-    const out = { raw: null, R: null, PLV: null, C: null, tempo: null, breath: null, fA, fB };
+    const out = { raw: null, R: null, PLV: null, C: null, tempo: null, breath: null, fA, fB, spanMs: 0, wobbleA: null, wobbleB: null };
     if (fA === null || fB === null) return out;
     out.R = Math.exp(-Math.abs(fA - fB) / o.sigma);
     out.PLV = plv(beatsA, beatsB);
     out.tempo = out.PLV === null ? o.wR * out.R : o.wR * out.R + o.wP * out.PLV;
     if (o.useBreath) {
       const coh = hrCoherence(beatsA, beatsB, o);
+      if (coh) { out.spanMs = coh.spanMs; out.wobbleA = coh.wobbleA; out.wobbleB = coh.wobbleB; }
       if (coh && coh.C !== null) {
         out.C = coh.C;
         out.breath = Math.max(0, Math.min(1, coh.C / o.cFull));
@@ -167,6 +168,43 @@
     return out;
   }
 
+  // Did one person's heart follow ONE breath of the guide? Heart rate should
+  // rise during the in-breath and fall during the out-breath, peaking around
+  // the end of the in-breath (a second or two later in real people).
+  // start = server time that breath cycle began, period = its length (ms).
+  // Returns {good, corr, swing, lag} or null if there aren't enough beats.
+  // This is instant feedback for the players, every breath; the bond itself
+  // still comes from computeBond.
+  function breathFollow(beats, start, period, opts = {}) {
+    const minCorr = opts.minCorr ?? 0.5;   // how well the curve must match the guide's shape
+    const minSwing = opts.minSwing ?? 2;   // bpm, top to bottom, within the breath
+    const lags = opts.lags ?? [0, 500, 1000, 1500, 2000];
+    const s = hrSeries(beats);
+    if (s.length < 4) return null;
+    let best = null;
+    for (const lag of lags) {
+      const a = start + lag, b = start + period + lag;
+      if (s[0].t > a + 1000 || s[s.length - 1].t < b - 1000) continue; // not covered by beats
+      const ys = [], ws = [];
+      let j = 0;
+      for (let t = a; t <= b; t += 250) {
+        const tt = Math.max(s[0].t, Math.min(s[s.length - 1].t, t));
+        const r = interp(s, tt, j); j = r.j; ys.push(r.v);
+        ws.push(-Math.cos(2 * Math.PI * (t - a) / period)); // highest at the end of the in-breath
+      }
+      const d = detrend(ys);
+      const mw = ws.reduce((x, y) => x + y, 0) / ws.length;
+      let sdd = 0, sww = 0, sdw = 0;
+      for (let i = 0; i < d.length; i++) { const w = ws[i] - mw; sdd += d[i] * d[i]; sww += w * w; sdw += d[i] * w; }
+      const corr = sdd > 0 ? sdw / Math.sqrt(sdd * sww) : 0;
+      const swing = Math.max(...d) - Math.min(...d);
+      if (!best || corr > best.corr) best = { corr, swing, lag };
+    }
+    if (!best) return null;
+    best.good = best.corr >= minCorr && best.swing >= minSwing;
+    return best;
+  }
+
   // The meter the players see. It follows the raw score smoothly, fades when
   // a heart goes quiet, and has hysteresis on the "IN SYNC" moment so it
   // doesn't flicker around the threshold. Shared by the display and the
@@ -174,7 +212,7 @@
   class BondMeter {
     constructor(opts = {}) {
       this.opts = { ...DEFAULTS, ...opts };
-      this.rate = opts.rate ?? 0.15;   // fraction of the way to raw, per beat
+      this.rate = opts.rate ?? 0.2;    // fraction of the way to raw, per beat
       this.on = opts.on ?? 0.9;        // flood turns on at this bond
       this.off = opts.off ?? 0.8;      // ... and off below this one
       this.fade = opts.fade ?? 0.93;   // per 250 ms while a heart is quiet
@@ -185,7 +223,7 @@
       this.beats = { A: [], B: [] };
       this.bond = 0;
       this.flooded = false;
-      this.last = { raw: null, R: null, PLV: null, C: null, tempo: null, breath: null };
+      this.last = { raw: null, R: null, PLV: null, C: null, tempo: null, breath: null, spanMs: 0, wobbleA: null, wobbleB: null };
     }
     // t is a beat time in the shared (server) clock
     beat(who, t) {
@@ -213,7 +251,7 @@
     }
   }
 
-  const api = { computeBond, rateFromBeats, phaseAt, plv, hrSeries, hrCoherence, BondMeter, DEFAULTS };
+  const api = { computeBond, rateFromBeats, phaseAt, plv, hrSeries, hrCoherence, breathFollow, BondMeter, DEFAULTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Bond = api;
 })(typeof window !== 'undefined' ? window : globalThis);

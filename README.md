@@ -38,7 +38,8 @@ Leave it running and press Ctrl+C to stop. Recordings go to `recordings/`.
 1. Open the big screen (`…/display`). The QR codes point to whatever address it was opened on.
 2. Each person scans their QR code (A or B), presses **Start** and covers the **back camera and torch** with a fingertip, pressing lightly and holding still.
 3. No torch (likely on iPhone)? Tap **"No torch? Use front camera + screen light"** and cover the front camera instead. Weak signal on a phone with several rear lenses? Tap **"Switch camera"** until you're on the lens next to the torch.
-4. Press **G** on the laptop for the breathing guide and breathe along with it together.
+4. The big screen walks you through three steps: **1 · Fingers on**, **2 · Breathe together**, **3 · In sync**. Once both hearts are beating for 3 s, the breathing guide starts by itself. Breathe in as the circle grows and out as it shrinks.
+5. After the first ~10 s ("Tuning in…"), you get feedback on every breath. A **green dot** under your heart (and on your phone) means your heart rate followed that breath. The line under the circle says what to do next, or why the bond isn't moving. The meter has milestones (closer, halfway, almost, in sync), and the hearts move towards each other as the bond grows.
 
 The phone page first shows how to hold the finger. Then it shows the live camera view in a circle: it should glow evenly red when the finger is right. The ring around it fills blue while the pulse is being found, then turns green (good signal) or amber (unsteady). Below that are tips for what's wrong, worked out from what the camera sees: lens only partly covered, too dark (pressing too hard, or no light), too bright, finger moving, pulse too faint, cold fingers. A live waveform with beat markers sits underneath, and "Technical details" has the debug numbers.
 
@@ -46,18 +47,18 @@ The phone page first shows how to hold the finger. Then it shows the live camera
 
 | Key | Does |
 |---|---|
-| **G** | breathing guide on/off (also shown on both phones) |
+| **G** | breathing guide on/off (it also starts by itself; also shown on both phones) |
 | **[** / **]** | guide slower / faster (breaths per minute) |
 | **M** | heartbeat sound on/off (A on the left speaker, B on the right) |
 | **R** | reset the bond to 0 |
 | **N** | start a new round: resets the bond and marks the recording |
-| **D** | hide/show the debug numbers |
+| **D** | show/hide the debug numbers (hidden by default, or `?debug=1`) |
 | **F** | fullscreen |
 
 ## Tuning without editing code
 
 Every bond setting can be changed in the display URL, for example
-`display?sigma=6&cFull=0.8&on=0.85`. See the top of `public/display.js` and `public/bond.js` for the full list. `?guide=6` starts with the guide on at 6 breaths/min, and `?breath=0` turns off the breathing part of the bond.
+`display?sigma=6&cFull=0.8&on=0.85`. See the top of `public/display.js` and `public/bond.js` for the full list. `?guide=6` starts with the guide on at 6 breaths/min, `?autoguide=0` stops it from starting by itself, and `?breath=0` turns off the breathing part of the bond. `?minCorr=0.4&minSwing=1.5` makes the green breath dots easier to get.
 
 ## Recordings: tune on real data after the fact
 
