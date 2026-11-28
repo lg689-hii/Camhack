@@ -9,13 +9,13 @@
 //    camera stops re-adjusting (those adjustments show up as steps in the
 //    signal). The web page gets each frame's average colour and does all
 //    the pulse maths exactly as before (public/ppg.js).
-//  - a soft "lub-dub" vibration for every heartbeat of the OTHER player
-//    (the page also plays it as a sound; the app lets that sound play even
-//    with the silent switch on).
+//  - the page's sounds (partner's heartbeat, breathing tone) play even with
+//    the silent switch on. No vibration anywhere: shaking the phone moves
+//    the finger on the camera and corrupts the reading.
 //
 // Bridge (web page <-> app):
 //   page -> app: window.webkit.messageHandlers.heartsync.postMessage(
-//                {cmd: 'start', lens: 'wide'|'ultra'} | {cmd: 'stop'} | {cmd: 'haptic', kind?: 'in'|'out'})
+//                {cmd: 'start', lens: 'wide'|'ultra'} | {cmd: 'stop'})
 //   app -> page: window.heartSyncNative.frames([[t_ms, r, g, b, coverage, saturatedRed], ...])
 //                window.heartSyncNative.status({lens, fps, exposure, iso, shutterMs, torch, lenses})
 
@@ -114,9 +114,6 @@ struct PhoneWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
         var themeWatch: NSKeyValueObservation?
         weak var web: WKWebView?
-        private let lub = UIImpactFeedbackGenerator(style: .heavy)
-        private let dub = UIImpactFeedbackGenerator(style: .light)
-        private let soft = UIImpactFeedbackGenerator(style: .soft)   // breathing cues
 
         // Let the page use the camera without asking a second time
         // (iOS already asked once, using the Camera Usage Description).
@@ -141,25 +138,8 @@ struct PhoneWebView: UIViewRepresentable {
                 PulseCamera.shared.start(lens: (body["lens"] as? String) ?? "wide")
             case "stop":
                 PulseCamera.shared.stop()
-            case "haptic":
-                switch (body["kind"] as? String) ?? "beat" {
-                case "in":
-                    // breathing cue, start of an in-breath: three soft taps that grow
-                    for (i, v) in [0.35, 0.55, 0.8].enumerated() {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.11 * Double(i)) { [weak self] in self?.soft.impactOccurred(intensity: CGFloat(v)) }
-                    }
-                    soft.prepare()
-                case "out":
-                    // breathing cue, start of an out-breath: two soft taps that fade
-                    soft.impactOccurred(intensity: 0.7)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in self?.soft.impactOccurred(intensity: 0.35) }
-                    soft.prepare()
-                default:
-                    // the partner's heartbeat: a strong tap, then a softer one ("lub-dub")
-                    lub.impactOccurred(intensity: 1.0)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) { [weak self] in self?.dub.impactOccurred(intensity: 0.6) }
-                    lub.prepare(); dub.prepare()
-                }
+            // "haptic" is ignored on purpose: no vibration anywhere, because
+            // shaking the phone moves the finger on the camera and corrupts the pulse
             default:
                 break
             }

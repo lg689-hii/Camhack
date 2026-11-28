@@ -67,7 +67,7 @@ How it works: the phones join a private room on the same server (`server.js` / `
 ### Before, during and after a session (phones)
 
 - **Intro:** three steps the first time (finger on, breathe with the circle, watch the hearts meet), skippable. Settings → **Show the intro again**.
-- **Eyes-closed cues:** the **Close your eyes?** button (under the breathing bar, or the eye icon in the online session) turns on a soft tone that rises as you breathe in and falls as you breathe out, and a light vibration each time it turns (in the iPhone app: a few growing taps for *in*, two fading taps for *out*; Android: a short buzz). Both can be switched separately in Settings → **Breathing cues**. Then you can close your eyes and relax instead of watching the circle.
+- **Eyes-closed cues:** the **Close your eyes?** button (under the breathing bar, or the eye icon in the online session) turns on a soft tone that rises as you breathe in and falls as you breathe out (Settings → **Breathing cues**). There is no vibration anywhere: shaking the phone moves the finger on the camera and corrupts the reading. Then you can close your eyes and relax instead of watching the circle.
 - **History:** each phone keeps its own sessions (on the phone only). The ending says e.g. *Your 3rd session · 20 s faster than last time*, and the title page shows how many sessions and the best time.
 
 **Testing without fingers:** add `&fake=70` to a phone address for a made-up 70 bpm pulse (fed through the real detector) whose breathing slowly starts following the guide, e.g. `phone?room=TEST&p=A&fake=64` and `phone?room=TEST&p=B&join=1&fake=78` in two browser windows.

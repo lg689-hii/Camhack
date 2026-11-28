@@ -1,7 +1,32 @@
 // bond.js — how "in sync" two hearts are, from their beat timestamps.
 // Works in the browser (window.Bond) and in Node.
 //
-// Mode 'classic' (the default) scores how well the two heart rates MOVE
+// Mode 'guide' (the default whenever the breathing guide is on) listens ONLY
+// for the guide's rhythm in each heart rate. Slow breathing makes the heart
+// speed up and slow down strongly with every breath; at 6 breaths/min real
+// people swung +-7-17 bpm, far bigger than the measurement noise. We know the
+// exact rhythm we asked them to breathe at, so for each person we fit
+//
+//     HR(t) ~ mean + drift*t + a*cos(2*pi*f*(t - t0)) + b*sin(2*pi*f*(t - t0))
+//
+// to their last ~25 s of heart rate (f = guide rate, t0 = when the guide
+// started). That needs no evenly spaced data, so gaps (finger lifted, beats
+// thrown out because the hand moved) just leave holes, and obviously wrong
+// points are dropped and the fit redone. From the fit, per person:
+//     share  = how much of the heart-rate wobble is the guide's rhythm (0..1)
+//     swing  = sqrt(a^2 + b^2), half the rise-and-fall in bpm
+//     timing = where in the breath the heart rate peaks (atan2(b, a))
+//     follow = clamp(share / shareFull) * clamp((swing - 0.5) / (2.5 - 0.5))
+// and for the pair (each heart reacts to the breath with its own delay):
+//     agree  = 1 if the timings are within 70 degrees, fading to 0 at 140
+//              (half a breath apart = breathing in opposite halves = 0)
+//     breath = sqrt(followA * followB) * agree
+//   raw = (1 - wRate) * breath + wRate * rate      (same small bonus as classic)
+// Someone not breathing with the guide has little wobble AT the guide's rate,
+// so strangers ignoring it don't sync by luck. With the guide off, the score
+// falls back to 'classic' below.
+//
+// Mode 'classic' scores how well the two heart rates MOVE
 // TOGETHER, plus a small bonus for heart rates that are similar:
 //
 //  1. TOGETHER (breath): the heart rates rise and fall TOGETHER. Heart rate goes
@@ -68,7 +93,20 @@
     moveFull: 0.7,   // correlation that counts as moving perfectly together
                      // (maxLagMs above also sets how far one heart may follow the other here)
     gap0: null,      // starting gap (bpm), set by BondMeter once per round
+    // ---- mode 'guide' (default): listen for the breathing guide's rhythm ----
+    guide: null,     // {on, rate (breaths/min), t0 (server ms)}; set by BondMeter.setGuide
+    guideWindowMs: 25000, // fit this much heart rate (at least 2.5 breaths, see guideWindow)
+    guideMinCycles: 1.5,  // need at least this many breaths of data per person
+    shareFull: null, // share of the wobble that counts as fully following (null: cFull - 0.35, by level)
+    swingFull: 2.5,  // bpm (half the rise-and-fall) that counts as a full swing...
+    swingMin: 0.5,   // ...and this little or less counts as none
+    // the two hearts react to the breath with their own delays (real pairs
+    // following well were 26-113 degrees apart), so timing up to agreeFullDeg
+    // apart counts as together, fading to nothing at agreeZeroDeg
+    agreeFullDeg: 70,
+    agreeZeroDeg: 140,
   };
+  DEFAULTS.mode = 'guide';
 
   const MIN_IBI = 333, MAX_IBI = 1500; // 180..40 bpm
 
@@ -202,6 +240,80 @@
     return { C: best, lagMs: lag, wobbleA, wobbleB, spanMs: span };  // lagMs > 0: B's wave comes later
   }
 
+  // solve a small linear system (Gaussian elimination with pivoting)
+  function solve(A, y) {
+    const n = y.length, M = A.map((row, i) => [...row, y[i]]);
+    for (let c = 0; c < n; c++) {
+      let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+      if (Math.abs(M[p][c]) < 1e-12) return null;
+      [M[c], M[p]] = [M[p], M[c]];
+      for (let r = 0; r < n; r++) if (r !== c) { const f = M[r][c] / M[c][c]; for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k]; }
+    }
+    return M.map((row, i) => row[n] / row[i]);
+  }
+  // least-squares fit of y = sum(coef_j * basis_j(t)) over points [{t, hr}]
+  function lsq(pts, basis) {
+    const K = basis.length, A = Array.from({ length: K }, () => new Array(K).fill(0)), y = new Array(K).fill(0);
+    for (const p of pts) {
+      const f = basis.map((fn) => fn(p.t));
+      for (let i = 0; i < K; i++) { y[i] += f[i] * p.hr; for (let j = 0; j < K; j++) A[i][j] += f[i] * f[j]; }
+    }
+    const c = solve(A, y);
+    if (!c) return null;
+    const res = pts.map((p) => p.hr - basis.reduce((s, fn, j) => s + c[j] * fn(p.t), 0));
+    return { c, res, ss: res.reduce((s, r) => s + r * r, 0) };
+  }
+  // how much heart-rate history to fit: ~2.5 breaths, at least guideWindowMs
+  const guideWindow = (g, o) => Math.max(o.guideWindowMs, 2.5 * 60000 / g.rate);
+  // Fit ONE person's heart rate to the guide's rhythm (see the top of the file).
+  // Returns {share, swing, phase, wobble, spanMs, n} or {spanMs} if not enough yet.
+  function guideFit(series, g, o, end) {
+    const period = 60000 / g.rate, w = (2 * Math.PI) / period;
+    const win = guideWindow(g, o);
+    let pts = series.filter((p) => p.t > end - win && p.t <= end);
+    const spanMs = pts.length ? pts[pts.length - 1].t - pts[0].t : 0;
+    if (pts.length < 8 || spanMs < o.guideMinCycles * period) return { spanMs };
+    const mid = (pts[0].t + pts[pts.length - 1].t) / 2, half = Math.max(1, spanMs / 2);
+    const base = [() => 1, (t) => (t - mid) / half];
+    const wave = [(t) => Math.cos(w * (t - g.t0)), (t) => Math.sin(w * (t - g.t0))];
+    let f = lsq(pts, [...base, ...wave]);
+    if (!f) return { spanMs };
+    // drop obviously wrong points (well outside the fit) and fit again
+    const mad = median(f.res.map((r) => Math.abs(r))) || 1e-9;
+    const keep = pts.filter((_, i) => Math.abs(f.res[i]) <= Math.max(3, 3.5 * 1.4826 * mad));
+    if (keep.length >= 8 && keep.length < pts.length) { pts = keep; f = lsq(pts, [...base, ...wave]) || f; }
+    const trend = lsq(pts, base);          // the same data with only mean + drift
+    if (!trend || trend.ss <= 0) return { spanMs };
+    const share = Math.max(0, 1 - f.ss / trend.ss); // part of the wobble that IS the guide's rhythm
+    const [, , a, b] = f.c;
+    return { share, swing: Math.hypot(a, b), phase: Math.atan2(b, a), wobble: Math.sqrt(trend.ss / pts.length), spanMs, n: pts.length };
+  }
+  function computeGuide(beatsA, beatsB, o, out) {
+    const g = o.guide;
+    const sA = hrSeries(beatsA), sB = hrSeries(beatsB);
+    if (sA.length < 4 || sB.length < 4) return out;
+    const fa = guideFit(sA, g, o, sA[sA.length - 1].t), fb = guideFit(sB, g, o, sB[sB.length - 1].t);
+    out.guideMode = true;
+    out.spanMs = Math.min(fa.spanMs || 0, fb.spanMs || 0);
+    // a wider "warming up" window than classic: the fit needs ~1.5 breaths each
+    out.needMs = o.guideMinCycles * 60000 / g.rate;
+    if (fa.share === undefined || fb.share === undefined) { out.raw = o.wRate * out.rate; return out; }
+    const shareFull = o.shareFull ?? Math.max(0.25, (o.cFull ?? 0.8) - 0.35);
+    const follow = (fit) => Math.min(1, fit.share / shareFull) * Math.max(0, Math.min(1, (fit.swing - o.swingMin) / (o.swingFull - o.swingMin)));
+    out.followA = follow(fa); out.followB = follow(fb);
+    out.shareA = fa.share; out.shareB = fb.share; out.swingA = fa.swing; out.swingB = fb.swing;
+    out.wobbleA = fa.wobble; out.wobbleB = fb.wobble;
+    let d = fa.phase - fb.phase; d = Math.atan2(Math.sin(d), Math.cos(d));
+    out.phaseDiffDeg = (Math.abs(d) * 180) / Math.PI;
+    out.agree = Math.max(0, Math.min(1, (o.agreeZeroDeg - out.phaseDiffDeg) / (o.agreeZeroDeg - o.agreeFullDeg)));
+    out.C = Math.cos(d); // "are the waves together?" for the coaching (1 together, -1 opposite)
+    out.lagMs = (d / (2 * Math.PI)) * (60000 / g.rate);
+    out.breath = Math.sqrt(out.followA * out.followB) * out.agree;
+    const wr = Math.max(0, Math.min(1, o.wRate));
+    out.raw = (1 - wr) * out.breath + wr * out.rate;
+    return out;
+  }
+
   // average heart rate (bpm) over [start, end], from the cleaned series
   function avgRate(series, start, end) {
     const pts = series.filter((p) => p.t >= start && p.t <= end);
@@ -280,13 +392,17 @@
     out.ph0 = out.PLV; // measured value, before settling
     if (o.settle > 0) { const p0 = out.PLV ?? 0; out.PLV = p0 + (1 - p0) * Math.min(1, o.settle); }
     out.mode = o.mode;
-    if (o.mode !== 'classic') {
+    out.rate = Math.exp(-Math.abs(fA - fB) / o.sigmaRate);
+    if (o.mode === 'guide') {
+      // with the guide on, listen for its rhythm; otherwise score the classic way
+      if (o.guide && o.guide.on && o.guide.rate > 0) return computeGuide(beatsA, beatsB, o, out);
+      out.mode = 'classic';
+    } else if (o.mode !== 'classic') {
       // keep R/PLV for the display's rhythm picture, but score the trend way
       return computeTrend(beatsA, beatsB, o, out);
     }
     // rhythm panel picture only (not scored)
     out.tempo = out.PLV === null ? o.wR * out.R : o.wR * out.R + o.wP * out.PLV;
-    out.rate = Math.exp(-Math.abs(fA - fB) / o.sigmaRate);
     if (o.useBreath) {
       const coh = hrCoherence(beatsA, beatsB, o);
       if (coh) { out.spanMs = coh.spanMs; out.wobbleA = coh.wobbleA; out.wobbleB = coh.wobbleB; out.lagMs = coh.lagMs ?? null; }
@@ -391,8 +507,12 @@
     // they were until there is enough new history to score
     resume() { this.beats = { A: [], B: [] }; this.frozen = true; }
     get hold() { return this.holdMs > 0 ? Math.min(1, this.held / this.holdMs) : (this.flooded ? 1 : 0); }
-    // t is a beat time in the shared (server) clock
-    beat(who, t) {
+    // the breathing guide {on, rate, t0 (server ms)}: mode 'guide' listens for it
+    setGuide(g) { this.opts.guide = g && g.on ? { on: true, rate: Number(g.rate) || 6, t0: g.t0 } : null; }
+    // t is a beat time in the shared (server) clock. bad = the finger moved
+    // just then: the beat isn't scored (the picture still beats)
+    beat(who, t, bad = false) {
+      if (bad) { this._flood(); return this.last; }
       const b = this.beats[who];
       b.push(t);
       while (b.length && b[0] < t - this.keepMs) b.shift();
@@ -448,7 +568,7 @@
   // what to do about it, for the person concerned (or both)
   const DROP_TIPS = {
     finger: 'Rest the fingertip back over the camera and torch.',
-    moved: 'Rest your hand and phone on something and keep still.',
+    moved: 'Hold the phone with your forearm resting on the table, fingertip light on the lens.',
     lost: 'Keep the finger where it was: it comes back in a moment.',
     weak: 'Press a little more gently, and keep the torch covered.',
     flat: 'Breathe slower and deeper, all the way in and out.',
@@ -456,7 +576,7 @@
     apart: 'Breathe with the circle together, slow and deep.',
   };
 
-  const api = { computeBond, trendMove, rateFromBeats, phaseAt, plv, hrSeries, hrCoherence, breathFollow, BondMeter, LEVELS, levelOpts, explainDrop, DROP_TIPS, DEFAULTS };
+  const api = { computeBond, guideFit, trendMove, rateFromBeats, phaseAt, plv, hrSeries, hrCoherence, breathFollow, BondMeter, LEVELS, levelOpts, explainDrop, DROP_TIPS, DEFAULTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Bond = api;
 })(typeof window !== 'undefined' ? window : globalThis);

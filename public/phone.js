@@ -65,7 +65,6 @@
   let nativeStatus = null;        // {lens, fps, exposure, iso, shutterMs, torch, lenses}
   let nativeLens = store.get('nativeLens') || 'wide';
   let lastPreview = 0;
-  let haptics = store.get('haptics') !== false; // feel the partner's heartbeat (app only)
 
   // ---- sound, online sessions only: the partner's heartbeat as a harmonic
   // tone, and a chime when the pair reaches sync. With the big screen the
@@ -104,7 +103,7 @@
   window.HS = Object.assign(window.HS || {}, {
     player, deviceKey, get room() { return room; },
     setRoom(r) { room = r; params.set('room', r); history.replaceState(null, '', '?' + params.toString()); },
-    haptic: () => { if (nativeApp && haptics) toApp({ cmd: 'haptic' }); },
+    haptic: () => {}, // no vibration anywhere (it shakes the camera and corrupts the reading)
     fingerOn: () => !!(stream && finger),
     start: () => { ensureAudio(); showMeasuring(); startCamera(); },
     playPartnerBeat, chime: () => chime(),
@@ -130,9 +129,6 @@
     if (m.type === 'guide') guide = m;
     if (m.type === 'coach') { coach = m; coachAt = performance.now(); renderCoach(); }
     if (m.type === 'replaced') { replaced = true; render(); }
-    // the other player's heartbeat: felt as a vibration in the iPhone app
-    // (only while our own finger is on)
-    if (m.type === 'partnerBeat' && stream && finger && nativeApp && haptics) toApp({ cmd: 'haptic' });
     if (m.type === 'coach') {
       wasSynced = !!m.flooded;
       // the round was won: keep it in this phone's history (once per round)
@@ -326,16 +322,13 @@
   }
   $('start').onclick = () => { if (room) ensureAudio(); showMeasuring(); startCamera(); };
 
-  // settings: hear (online only) / feel (iPhone app) the partner's heartbeat
+  // settings: hear the partner's heartbeat (online only). No vibration: shaking
+  // the phone moves the finger on the camera and corrupts the reading.
   function renderSoundButtons() {
     $('soundToggle').textContent = `Partner's heartbeat sound: ${soundOn ? 'on' : 'off'}`;
     $('soundToggle').setAttribute('aria-pressed', String(soundOn));
     $('soundToggle').style.display = room ? '' : 'none'; // with the big screen the phone is silent
-    $('hapticToggle').textContent = `Partner's heartbeat vibration: ${haptics ? 'on' : 'off'}`;
-    $('hapticToggle').setAttribute('aria-pressed', String(haptics));
-    $('hapticToggle').style.display = nativeApp ? '' : 'none'; // vibration needs the iPhone app
   }
-  $('hapticToggle').onclick = () => { haptics = !haptics; store.set('haptics', haptics); if (haptics) toApp({ cmd: 'haptic' }); renderSoundButtons(); };
   $('soundToggle').onclick = () => { soundOn = !soundOn; store.set('sound', soundOn); ensureAudio(); if (soundOn) playPartnerBeat(); renderSoundButtons(); };
   renderSoundButtons();
   $('camswitch').style.display = 'none';
@@ -453,10 +446,14 @@
     const d = current();
     if (!live && beat.bpm && d.quality >= 0.5 && d.ibis.length >= 4 && alignedFor() >= ALIGN_HOLD) live = true;
     if (live && beat.bpm) {
-      if (beat.filled) net.send({ type: 'beat', t: beat.filled + net.offset, bpm: beat.bpm, quality: beat.quality, filled: true }); // repaired missed beat
-      net.send({ type: 'beat', t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality });
-      if (beat.filled) emit('beat', { t: beat.filled + net.offset, bpm: beat.bpm, quality: beat.quality, filled: true });
-      emit('beat', { t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality });
+      // moved: the brightness jumped (finger or phone shifted) within the last
+      // second, so this beat's timing can't be trusted. It is still sent and
+      // drawn, but the bond score skips it.
+      const moved = t - diag.movedAt < 1000;
+      if (beat.filled) net.send({ type: 'beat', t: beat.filled + net.offset, bpm: beat.bpm, quality: beat.quality, filled: true, moved }); // repaired missed beat
+      net.send({ type: 'beat', t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality, moved });
+      if (beat.filled) emit('beat', { t: beat.filled + net.offset, bpm: beat.bpm, quality: beat.quality, filled: true, moved });
+      emit('beat', { t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality, moved });
     }
     render();
   }
@@ -508,7 +505,7 @@
     }
     // 4. still
     if (c.press === 'ok') {
-      if (t - diag.movedAt < 1500) fail('still', 'Keep still: rest your hand and the phone on a table or your knee.');
+      if (t - diag.movedAt < 1500) fail('still', 'Keep still: rest your forearm on the table while you hold the phone.');
       else c.still = 'ok';
     }
     const ok = c.cover === 'ok' && c.light === 'ok' && c.press === 'ok' && c.still === 'ok';
@@ -570,7 +567,7 @@
 
     // lined up: what else could make the pulse hard to read?
     const fingerFor = diag.fingerSince ? now - diag.fingerSince : 0;
-    if (now - diag.movedAt < 1500) tip('✋', 'You moved. Rest your hand and phone on a table and keep still.');
+    if (now - diag.movedAt < 1500) tip('✋', 'You moved. Rest your forearm on the table and keep the phone in your hand.');
     if (fingerFor > 4000 && d.amp < d.minAmp) tip('〰️', 'The pulse is too faint to see. Press slightly firmer, and make sure the torch is under your fingertip.');
     if (!d.bpm && fingerFor > 8000) {
       tip('🔥', 'Cold fingers give a weak pulse: rub your hands together and try again.');
@@ -691,12 +688,10 @@
 
   // ---- breathing cues you don't have to watch, so you can close your eyes:
   //  * a soft tone that rises as you breathe in and falls as you breathe out
-  //  * a light vibration at each turn between in and out (in the iPhone app:
-  //    a few rising taps for "in", two soft taps for "out"; Android: a short buzz)
-  // Both follow the same guide clock as the circle. Off by default.
+  // It follows the same guide clock as the circle. Off by default.
+  // (There used to be a vibration at each turn too: removed, because shaking
+  // the phone moves the finger on the camera and corrupts the reading.)
   let cueTone = store.get('cueTone') === true;
-  let cueBuzz = store.get('cueBuzz') === true;
-  const canBuzz = () => nativeApp || !!navigator.vibrate;
   let tone = null, lastInhale = null;
   function guideNow() { const g = room ? window.HS.guide : guide; return g && g.on ? g : null; }
   function makeTone() {
@@ -726,22 +721,13 @@
         tone.g.gain.setTargetAtTime(0.035 + 0.05 * ph.size, t, 0.15);
       }
     } else if (tone) tone.g.gain.setTargetAtTime(0, ac.currentTime, 0.3);
-    if (on && !synced) {
-      if (lastInhale !== null && ph.inhale !== lastInhale && cueBuzz) {
-        if (nativeApp) toApp({ cmd: 'haptic', kind: ph.inhale ? 'in' : 'out' });
-        else if (navigator.vibrate) navigator.vibrate(ph.inhale ? [18, 90, 18, 90, 30] : [40, 120, 20]);
-      }
-      lastInhale = ph.inhale;
-    } else lastInhale = null;
+    lastInhale = on && !synced ? ph.inhale : null;
   }
   setInterval(cueTick, 50);
   function renderCueButtons() {
     $('cueToneToggle').textContent = `Breathing tone: ${cueTone ? 'on' : 'off'}`;
     $('cueToneToggle').setAttribute('aria-pressed', String(cueTone));
-    $('cueBuzzToggle').textContent = `Vibrate at each breath: ${cueBuzz ? 'on' : 'off'}`;
-    $('cueBuzzToggle').setAttribute('aria-pressed', String(cueBuzz));
-    $('cueBuzzToggle').style.display = canBuzz() ? '' : 'none';
-    const both = cueTone || cueBuzz;
+    const both = cueTone;
     for (const id of ['cuesQuick', 'duoCues']) {
       const b = $(id); if (!b) continue;
       b.setAttribute('aria-pressed', String(both));
@@ -749,19 +735,17 @@
     }
   }
   $('cueToneToggle').onclick = () => { cueTone = !cueTone; store.set('cueTone', cueTone); ensureAudio(); renderCueButtons(); };
-  $('cueBuzzToggle').onclick = () => { cueBuzz = !cueBuzz; store.set('cueBuzz', cueBuzz); if (cueBuzz && nativeApp) toApp({ cmd: 'haptic', kind: 'in' }); renderCueButtons(); };
-  // one tap for both: "close your eyes" turns the tone and the vibration on (or both off)
+  // one tap: "close your eyes" turns the tone on (or off)
   for (const id of ['cuesQuick', 'duoCues']) {
     const b = $(id); if (!b) continue;
     b.onclick = () => {
-      const on = !(cueTone || cueBuzz);
-      cueTone = on; cueBuzz = on && canBuzz();
-      store.set('cueTone', cueTone); store.set('cueBuzz', cueBuzz);
+      cueTone = !cueTone;
+      store.set('cueTone', cueTone);
       ensureAudio(); renderCueButtons();
     };
   }
   renderCueButtons();
-  window.HS.cues = () => cueTone || cueBuzz;
+  window.HS.cues = () => cueTone;
 
   // ---- the intro: three steps before the first session, shown once
   let introStep = 0;

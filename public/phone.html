@@ -75,12 +75,12 @@
     <section class="intro-step" data-i="0">
       <svg viewBox="0 0 120 120" aria-hidden="true"><rect x="34" y="10" width="52" height="100" rx="12" fill="none" stroke="currentColor" stroke-width="3" opacity=".5"/><circle cx="52" cy="30" r="7" fill="none" stroke="currentColor" stroke-width="3" opacity=".6"/><circle cx="66" cy="30" r="3" fill="#fff6c8"/><path d="M42 118V44q0-18 14-18t14 18v74z" fill="#e9a58a" opacity=".92"/><circle cx="59" cy="34" r="12" fill="#ff5a3c" opacity=".35"/></svg>
       <b>1 · Finger on</b>
-      <p>Rest a fingertip lightly over the back camera and torch, and keep still. Your heart starts beating on screen.</p>
+      <p>Hold the phone with your forearm resting on the table. Rest a fingertip lightly over the back camera and torch. Your heart starts beating on screen.</p>
     </section>
     <section class="intro-step" data-i="1">
       <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="intro-breathe" cx="60" cy="60" r="34" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="60" cy="60" r="48" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".3"/><text x="60" y="65" text-anchor="middle" font-size="13" font-style="italic" fill="currentColor" font-family="Georgia,serif">breathe in</text></svg>
       <b>2 · Breathe with the circle</b>
-      <p>In as it grows, out as it shrinks, slow and deep. Prefer to close your eyes? Turn on the tone and vibration.</p>
+      <p>In as it grows, out as it shrinks, slow and deep. Prefer to close your eyes? Turn on the breathing tone.</p>
     </section>
     <section class="intro-step" data-i="2">
       <svg viewBox="0 0 120 120" aria-hidden="true"><path class="intro-h1" d="M48 84c-22-14-30-26-30-38a14 14 0 0 1 30-6 14 14 0 0 1 30 6c0 12-8 24-30 38z" fill="#efad67" opacity=".8"/><path class="intro-h2" d="M72 84c-22-14-30-26-30-38a14 14 0 0 1 30-6 14 14 0 0 1 30 6c0 12-8 24-30 38z" fill="#e58ea0" opacity=".8" style="mix-blend-mode:screen"/></svg>
@@ -112,8 +112,8 @@
   <section id="howto">
     <div class="pulse-orbit" aria-hidden="true"><img class="heart-art" src="heart-dots.webp" alt=""></div>
     <h1>Find your pulse</h1>
-    <p>Rest your hand, then lightly cover the <b>back camera and torch</b> with one fingertip.</p>
-    <p>Hold still for about 10 seconds.</p>
+    <p>Hold the phone with your <b>forearm resting on the table</b>, then lightly cover the <b>back camera and torch</b> with one fingertip.</p>
+    <p>Keep your arm resting there for about 10 seconds.</p>
   </section>
 
   <div id="viewer">
@@ -252,7 +252,6 @@
     <button id="leaveOnline" class="secondary" type="button">Leave the online session</button>
     <button id="introAgain" class="secondary" type="button">Show the intro again</button>
     <button id="soundToggle" class="secondary" type="button" aria-pressed="true">Partner's heartbeat sound: on</button>
-    <button id="hapticToggle" class="secondary" type="button" aria-pressed="true">Partner's heartbeat vibration: on</button>
   </section>
   <section class="sheet-section" id="levelSection" hidden>
     <h3>Difficulty</h3>
@@ -265,9 +264,8 @@
   </section>
   <section class="sheet-section">
     <h3>Breathing cues</h3>
-    <p class="small">So you can close your eyes: a soft tone that rises as you breathe in and falls as you breathe out, and a light vibration each time it turns.</p>
+    <p class="small">So you can close your eyes: a soft tone that rises as you breathe in and falls as you breathe out.</p>
     <button id="cueToneToggle" class="secondary" type="button" aria-pressed="false">Breathing tone: off</button>
-    <button id="cueBuzzToggle" class="secondary" type="button" aria-pressed="false">Vibrate at each breath: off</button>
   </section>
   <section class="sheet-section">
     <h3>Camera</h3>
@@ -278,6 +276,7 @@
     <div id="debug" class="small"></div>
   </section>
 </dialog>
+<script>/* no vibration anywhere: it shakes the camera and corrupts the pulse */ try { navigator.vibrate = () => false; } catch (e) {}</script>
 <script src="ppg.js"></script>
 <script src="net.js"></script>
 <script src="heartbeat.js"></script>

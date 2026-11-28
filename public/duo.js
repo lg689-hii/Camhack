@@ -75,12 +75,12 @@
     if (finaleOn) { if (k === me) { finFx.beat('A'); bump($('duoFinaleHeart')); } return; }
     fx.beat(side(k));
     // you hear and feel your partner's heart (on the shared rhythm once in sync)
-    if (k === them && HS.fingerOn()) { HS.playPartnerBeat(); HS.haptic(); }
+    if (k === them && HS.fingerOn()) HS.playPartnerBeat();
   };
   function bump(el) { el.classList.remove('beat'); void el.offsetWidth; el.classList.add('beat'); }
 
   // ---------------------------------------------------------------- input
-  function onBeat(k, t, bpm) {
+  function onBeat(k, t, bpm, moved = false) {
     const b = beats[k];
     if (b.length && t <= b[b.length - 1]) return;
     b.push(t);
@@ -88,9 +88,9 @@
     P[k].lastBeat = performance.now();
     if (bpm) P[k].bpm = bpm;
     clock.beat(k, toLocal(t));
-    if (host && !S.finale && !S.paused) meter.beat(k, t);
+    if (host && !S.finale && !S.paused) meter.beat(k, t, moved); // moved beats aren't scored
   }
-  window.addEventListener('hs:beat', (e) => onBeat(me, e.detail.t, e.detail.bpm));
+  window.addEventListener('hs:beat', (e) => onBeat(me, e.detail.t, e.detail.bpm, !!e.detail.moved));
   window.addEventListener('hs:status', (e) => { Object.assign(P[me], { finger: e.detail.finger, moved: !!e.detail.moved, quality: e.detail.quality }); });
   window.addEventListener('hs:advice', (e) => { myAdvice = e.detail; });
   window.addEventListener('hs:net', () => render());
@@ -107,7 +107,7 @@
       if (host) sendSync(true);
     } else if (solo) {
       // practice alone: nothing comes from a partner
-    } else if (m.type === 'beat' && m.player === them) onBeat(them, m.t, m.bpm);
+    } else if (m.type === 'beat' && m.player === them) onBeat(them, m.t, m.bpm, !!m.moved);
     else if (m.type === 'status' && m.player === them) Object.assign(P[them], { finger: !!m.finger, moved: !!m.moved, quality: m.quality, bpm: m.bpm || P[them].bpm });
     else if (m.type === 'sync' && !host) {
       const wasFinale = !!S.finale;
@@ -162,7 +162,9 @@
   // ---------------------------------------------------------------- the session (A's phone)
   const levelParam = params.get('level');
   let level = LEVEL_NAMES.includes(levelParam) ? levelParam : LEVEL_NAMES.includes(store.get('level')) ? store.get('level') : 'normal';
-  const meter = host ? new Bond.BondMeter(Bond.levelOpts(level)) : null;
+  // scoring: 'guide' by default (see bond.js); ?mode=classic|trend for the older ways
+  const modeParam = ['classic', 'trend', 'guide'].includes(params.get('mode')) ? { mode: params.get('mode') } : {};
+  const meter = host ? new Bond.BondMeter({ ...Bond.levelOpts(level), ...modeParam }) : null;
   if (meter) { meter.setLevel(level); S.level = level; }
   let bothLiveSince = null, evalCycle = null, lastTogether = 0;
   let lastResult = { A: null, B: null };
@@ -179,6 +181,7 @@
   function setGuide(on) {
     S.guide = { on, rate: S.guide.rate || 6, t0: net.serverNow() };
     HS.guide = S.guide;
+    if (meter) meter.setGuide(S.guide);
     evalCycle = null;
   }
   function setLevel(name) {
@@ -279,6 +282,7 @@
       if (!S.paused) { S.paused = true; S.pausedAt = z.at; }
       if (S.finale) historySaved = true;
       HS.guide = S.guide;
+      if (meter) meter.setGuide(S.guide);
     } catch (e) {}
   }
   if (host) setInterval(saveSnapshot, 2000);
@@ -316,9 +320,9 @@
       stage = 3;
       const left = Math.max(1, Math.ceil((meter.holdMs - meter.held) / 1000));
       both('In sync. Hold it there…', `Keep breathing together for ${left} more second${left === 1 ? '' : 's'}.`);
-    } else if (L.breath === null && (L.spanMs || 0) < meter.opts.minOverlapMs) {
+    } else if (L.breath === null && (L.spanMs || 0) < (L.needMs || meter.opts.minOverlapMs)) {
       stage = 2;
-      const left = Math.max(1, Math.ceil((meter.opts.minOverlapMs - (L.spanMs || 0)) / 1000));
+      const left = Math.max(1, Math.ceil(((L.needMs || meter.opts.minOverlapMs) - (L.spanMs || 0)) / 1000));
       both(meter.frozen ? 'Back together: picking up where you left off' : 'Breathe in as the circle grows, out as it shrinks',
         meter.frozen ? `Tuning in again… ${left} s` : `Tuning in to your breathing… ${left} s`);
     } else {
@@ -439,7 +443,6 @@
     const el = $('duoMilestone');
     el.textContent = text; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
     clearTimeout(msTimer); msTimer = setTimeout(() => el.classList.remove('on'), 2600);
-    if (navigator.vibrate && !calm) navigator.vibrate([12, 60, 12]);
   }
   const fmtTime = (ms) => { const s = Math.max(1, Math.round(ms / 1000)); return s < 60 ? `${s} seconds` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`; };
   const clockTxt = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -550,7 +553,7 @@
     $('duoFinger').classList.toggle('on', fingerBad && !S.finale);
     $('duoFingerText').textContent = !myAdvice.finger ? (myAdvice.msg || 'Put your fingertip back on the camera') : (myAdvice.tip || myAdvice.msg || 'Hold still…');
     // reaching sync: chime; winning: the ending after the hearts have merged
-    if (synced && !wasSynced) { HS.chime(); if (navigator.vibrate && !calm) navigator.vibrate([30, 80, 30, 80, 60]); }
+    if (synced && !wasSynced) HS.chime();
     wasSynced = synced;
     if (S.finale && !historySaved) saveHistory(true);
     if (S.finale && !finaleOn && !finaleTimer) finaleTimer = setTimeout(showFinale, calm ? 600 : 3600);

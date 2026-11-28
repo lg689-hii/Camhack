@@ -3,7 +3,7 @@
 A native shell that opens the phone page (`/phone`) full-screen, plus two things Safari can't do:
 
 - **Native pulse camera:** the rear camera at **60 fps** with the torch on. Once the finger has been on for 1 s, it **locks exposure, ISO, white balance and focus** (and dims slightly first if red is clipping), and unlocks when the finger comes off. Stabilisation, HDR and low-light boost are off. The page receives each frame's average colour and does the pulse maths exactly as in the browser.
-- **Feel your partner's heartbeat:** a soft "lub-dub" vibration for every heartbeat of the other player.
+- **No vibration anywhere:** shaking the phone moves the finger on the camera and corrupts the reading. The partner's heartbeat and breathing cues are sounds only (and play even with the silent switch on).
 - **Breathing cues with your eyes closed:** a few growing taps when the breathing guide turns to *in*, two fading taps when it turns to *out* (switch on with **Close your eyes?** or in Settings → Breathing cues). Needs an Xcode rebuild.
 
 **After installing, check** (pulse screen → settings → technical details): the last line should read

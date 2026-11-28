@@ -94,7 +94,6 @@
 
   function join(url) {
     stop();
-    if (navigator.vibrate) navigator.vibrate(30);
     $('scanner').classList.add('found');
     say(`Found it: you're Heart ${new URL(url).searchParams.get('p')}`);
     setTimeout(() => { location.href = url; }, 600);
@@ -126,7 +125,6 @@
   $('onlineBack').onclick = () => showOnline(false);
   for (const b of document.querySelectorAll('[data-online]')) b.onclick = () => { close(); showOnline(true); };
   $('onlineCreate').onclick = () => {
-    if (navigator.vibrate) navigator.vibrate(20);
     $('onlineCreate').classList.add('picked');
     setTimeout(() => { location.href = `phone?room=${newCode()}&p=A`; }, 280);
   };
@@ -140,12 +138,10 @@
     e.preventDefault();
     const v = cleanCode($('codeIn').value);
     if (v.length !== 4) { $('onlineMsg').textContent = 'The code has 4 characters.'; return; }
-    if (navigator.vibrate) navigator.vibrate(20);
     location.href = `phone?room=${v}&p=B&join=1`;
   };
   // practice alone: the online session with a made-up partner (duo.js, ?solo=1)
   $('soloOpen').onclick = () => {
-    if (navigator.vibrate) navigator.vibrate(20);
     location.href = `phone?room=${newCode()}${newCode()}&p=A&solo=1`;
   };
   if (window.Summary) $('welcomeHistory').textContent = Summary.History.brief();

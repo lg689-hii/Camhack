@@ -31,8 +31,10 @@
   if (params.has('window')) opts.windowMs = Number(params.get('window')) * 1000;
   if (params.has('maxLag')) opts.maxLagMs = Number(params.get('maxLag')) * 1000;
   if (params.get('breath') === '0') opts.useBreath = false;
-  // ?mode=trend: stricter scoring that needs the averages close AND moving together (see bond.js)
-  if (params.get('mode') === 'trend') opts.mode = 'trend';
+  // scoring (see bond.js): by default 'guide' (listen for the breathing guide's
+  // rhythm; the old 'classic' way while the guide is off). ?mode=classic or
+  // ?mode=trend switches to an older way for the whole session.
+  if (['classic', 'trend', 'guide'].includes(params.get('mode'))) opts.mode = params.get('mode');
   // difficulty (?level=gentle|normal|deep, or the Level button / key L); other URL settings win over it
   const LEVEL_NAMES = Object.keys(Bond.LEVELS);
   let level = LEVEL_NAMES.includes(params.get('level')) ? params.get('level') : 'normal';
@@ -45,7 +47,7 @@
     flash(`Level: ${Bond.LEVELS[name].label}`);
   }
   // the two bars mean different things in the new (trend) scoring
-  if (meter.opts.mode !== 'classic') {
+  if (meter.opts.mode === 'trend') {
     const lt = document.getElementById('lblTempo'), lb = document.getElementById('lblBreath');
     if (lt) lt.textContent = 'closer'; if (lb) lb.textContent = 'together';
   }
@@ -119,24 +121,24 @@
       if (!sim) { P.A.present = m.A; P.B.present = m.B; }
       render(); return;
     }
-    if (m.type === 'guide') { if (m.t0 !== guide.t0 || m.on !== guide.on) evalCycle = null; guide = m; return; }
+    if (m.type === 'guide') { if (m.t0 !== guide.t0 || m.on !== guide.on) evalCycle = null; guide = m; meter.setGuide(m); return; }
     const p = P[m.player];
     if (!p || sim) return;
     if (m.type === 'status') {
       p.finger = m.finger; p.quality = m.quality; p.moved = !!m.moved; if (m.bpm) p.bpm = m.bpm;
       render();
     }
-    if (m.type === 'beat') onBeat(m.player, m.t, m.bpm, m.quality);
+    if (m.type === 'beat') onBeat(m.player, m.t, m.bpm, m.quality, !!m.moved);
   }
 
-  function onBeat(who, t, bpm, quality) {
+  function onBeat(who, t, bpm, quality, moved = false) {
     const p = P[who];
     p.bpm = bpm; p.quality = quality; p.lastBeat = performance.now();
     // the picture (and the sound) beat through the harmony clock, see "hearts" below
     clock.beat(who, performance.now() - (net.serverNow() - t));
     if (finale) return; // finished: keep the merged heart beating, nothing else
     if (attemptStart !== null) { sessionBeats[who].push(t); if (sessionBeats[who].length > 3000) sessionBeats[who].shift(); }
-    meter.beat(who, t);
+    meter.beat(who, t, moved); // a beat taken while the finger moved isn't scored
     if (rec) rec.beat(who, t, bpm, quality);
     render();
   }
@@ -258,7 +260,7 @@
     const lv = { A: live('A'), B: live('B') };
     const per = { A: '', B: '' };
     let main, sub = '', stage;
-    const minSpan = meter.opts.minOverlapMs;
+    const minSpan = L.needMs || meter.opts.minOverlapMs;
     if (!P.A.present || !P.B.present) {
       stage = 0;
       const missing = ['A', 'B'].filter((k) => !P[k].present);
@@ -424,6 +426,7 @@
       (L.mode === 'trend'
         ? `coming together ${f(L.tempo)}: averages ${f(L.avgA)} vs ${f(L.avgB)} bpm (gap ${f(L.gap)}, start gap ${f(meter.gap0)}, progress ${f(L.progress)})   moving together ${f(L.breath)}: r ${f(L.C)} at ${L.lagMs ?? '-'} ms lag, size match ${f(L.amp)}\n`
         : `similar rate ${f(L.rate)} (${f(L.fA)} vs ${f(L.fB)} bpm) × ${f(meter.opts.wRate)}   rhythm panel: R ${f(L.R)}, phase lock PLV ${f(L.PLV)}\n`) +
+      (L.guideMode ? `guide fit: follow A ${f(L.followA)} (share ${f(L.shareA)}, swing ${f(L.swingA)} bpm)  B ${f(L.followB)} (share ${f(L.shareB)}, swing ${f(L.swingB)} bpm)  timing apart ${L.phaseDiffDeg != null ? L.phaseDiffDeg.toFixed(0) : '-'}°  agree ${f(L.agree)}\n` : '') +
       `together ${f(L.breath)} = heart-rate correlation C ${f(L.C)}   raw ${f(L.raw)}   shared ${((L.spanMs || 0) / 1000).toFixed(0)} s, wobble ${f(L.wobbleA)} / ${f(L.wobbleB)} bpm\n` +
       `clock rtt ${net.rtt ?? '-'} ms · guide ${guide.on ? guide.rate + '/min' : 'off'} · sound ${soundOn ? 'on' : 'off'}${sim ? ' · SIM' : ''}`;
 
@@ -604,6 +607,7 @@
     rate = Math.max(3, Math.min(20, rate));
     if (rec) rec.event('guide', { on, rate });
     guide = { on, rate, t0: net.serverNow() }; // the server echoes back its own t0
+    meter.setGuide(guide);
     net.send({ type: 'guide', on, rate });
   }
   (function animateGuide() {
