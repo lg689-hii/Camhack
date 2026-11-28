@@ -231,10 +231,20 @@
     net.send(msg);
   }
 
+  let leftImmersive = false; // someone pressed Exit: stay in the normal page until the phones reconnect
   function render() {
     const connected = Number(P.A.present) + Number(P.B.present);
     const paired = connected === 2;
     document.body.classList.toggle('practicing', paired);
+    // once both phones are in, the stage takes over the whole screen
+    if (!paired) leftImmersive = false;
+    const immersive = paired && !leftImmersive;
+    if (immersive && !document.body.classList.contains('immersive')) {
+      document.documentElement.requestFullscreen?.().catch(() => {}); // only works if the browser allows it right now
+      window.scrollTo(0, 0);
+    }
+    document.body.classList.toggle('immersive', immersive);
+    $('fsToggle').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
     $('connectionCount').textContent = sim ? 'Simulated beats' : connected + ' of 2 connected';
     $('rhythmToggle').setAttribute('aria-pressed', showRhythm);
     $('guideToggle').setAttribute('aria-pressed', guide.on);
@@ -328,9 +338,8 @@
   //  * beat lanes: A's and B's beats on a shared timeline (spacing = speed,
   //    lining up = in step)
   //  * speed ruler: both heart rates on one scale, the gap between them = R
-  //  * phase dial: A's heartbeat is one lap of the dial (A beats at the top).
-  //    Each of B's recent beats is a dot where A was in its lap at that moment.
-  //    Dots bunched together = locked in step (PLV high); spread out = drifting.
+  //  * in step: two runners, one lap per heartbeat each. Running side by side
+  //    with a steady gap = locked in step (PLV high); lapping each other = drifting.
   let showRhythm = params.get('rhythm') === '1';
   const COL = { A: '#ff4f81', B: '#b18cff', ok: '#4cd18a', grid: 'rgba(255,255,255,0.12)', text: 'rgba(255,255,255,0.6)' };
   function canvasCtx(id) {
@@ -401,39 +410,54 @@
     ctx.fillText(gap < 1 ? 'same speed' : `${Math.round(gap)} bpm apart`, W / 2, H);
     $('rateVal').textContent = Math.round(R * 100) + '%';
   }
-  function drawDial() {
+  // "In step?": two runners on one track. Each heart's dot runs one lap per
+  // heartbeat and is back at the top when that heart beats. Same speed and a
+  // gap that stays put = in step (phase lock, PLV); if one keeps catching up
+  // with the other, they are drifting.
+  function lapOf(k, now) {
+    const b = meter.beats[k];
+    if (b.length < 2) return null;
+    const last = b[b.length - 1];
+    const ibis = [];
+    for (let i = Math.max(1, b.length - 4); i < b.length; i++) ibis.push(b[i] - b[i - 1]);
+    ibis.sort((x, y) => x - y);
+    const ibi = ibis[ibis.length >> 1];
+    return { p: Math.max(0, Math.min(1, (now - last) / ibi)), since: now - last };
+  }
+  function drawDial(now) {
     const { ctx, W, H } = canvasCtx('dial');
-    const cx = W / 2, cy = H / 2 + 2, r = Math.min(W, H) / 2 - 10;
+    const r = Math.min(W, H) / 2 - 12, cx = r + 12, cy = H / 2;
+    const pos = (p, rr) => [cx + rr * Math.cos(p * 2 * Math.PI - Math.PI / 2), cy + rr * Math.sin(p * 2 * Math.PI - Math.PI / 2)];
     ctx.strokeStyle = COL.grid; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, 2 * Math.PI); ctx.stroke();
-    // A beats at the top of the dial
-    heartDot(ctx, cx, cy - r, 6, COL.A, 1);
-    ctx.font = '11px system-ui'; ctx.fillStyle = COL.A; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText('A beats', cx + 10, cy - r);
-    const B = meter.beats.B.slice(-10);
-    const pts = [];
-    for (const t of B) { const ph = Bond.phaseAt(meter.beats.A, t); if (ph !== null) pts.push(ph); }
-    pts.forEach((ph, i) => {
-      const a = ph - Math.PI / 2; // 0 = top, clockwise
-      heartDot(ctx, cx + r * Math.cos(a), cy + r * Math.sin(a), i === pts.length - 1 ? 7 : 5, COL.B, 0.35 + 0.65 * (i + 1) / pts.length);
-    });
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 2;   // the "beat" line at the top
+    ctx.beginPath(); ctx.moveTo(cx, cy - r - 7); ctx.lineTo(cx, cy - r + 7); ctx.stroke();
+    ctx.fillStyle = COL.text; ctx.font = '10px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('beat', cx, cy);
+    const a = lapOf('A', now), b = lapOf('B', now);
     const plv = meter.last.PLV;
-    if (pts.length >= 4 && plv !== null) {
-      let re = 0, im = 0;
-      for (const ph of pts) { re += Math.cos(ph - Math.PI / 2); im += Math.sin(ph - Math.PI / 2); }
-      const len = Math.hypot(re, im) / pts.length, a = Math.atan2(im, re);
-      ctx.strokeStyle = len > 0.7 ? COL.ok : 'rgba(255,255,255,0.6)'; ctx.lineWidth = 4; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + r * len * Math.cos(a), cy + r * len * Math.sin(a)); ctx.stroke();
-      $('phaseVal').textContent = Math.round(plv * 100) + '%';
-    } else $('phaseVal').textContent = '–';
-    ctx.textAlign = 'right'; ctx.fillStyle = COL.text; ctx.font = '11px system-ui'; ctx.textBaseline = 'bottom';
-    ctx.fillText('B\'s beats', W - 2, H);
-    ctx.fillStyle = COL.B; ctx.fillRect(W - 62, H - 9, 6, 6);
+    if (a && b) {
+      // the gap between the runners, along the shorter way round
+      let d = b.p - a.p; if (d > 0.5) d -= 1; if (d < -0.5) d += 1;
+      const steady = plv !== null && plv >= 0.7;
+      ctx.strokeStyle = steady ? COL.ok : 'rgba(255,255,255,0.35)'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, a.p * 2 * Math.PI - Math.PI / 2, (a.p + d) * 2 * Math.PI - Math.PI / 2, d < 0);
+      ctx.stroke();
+      for (const [k, l] of [['A', a], ['B', b]]) {
+        const [x, y] = pos(l.p, r);
+        heartDot(ctx, x, y, l.since < 160 ? 10 : 7, COL[k], 1);
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 9px system-ui';
+        ctx.fillText(k, x, y + 0.5);
+      }
+    }
+    const word = plv === null ? 'Finding the rhythm…' : plv >= 0.7 ? 'In step' : plv >= 0.4 ? 'Settling in' : 'Drifting';
+    $('phaseVal').textContent = plv === null ? word : `${word} · ${Math.round(plv * 100)}%`;
   }
   (function animateRhythm() {
     const on = showRhythm && live('A') && live('B');
     document.body.classList.toggle('rhythm', on);
-    if (on) { const now = net.serverNow(); drawLanes(now); drawRate(); drawDial(); }
+    if (on) { const now = net.serverNow(); drawLanes(now); drawRate(); drawDial(now); }
     requestAnimationFrame(animateRhythm);
   })();
 
@@ -497,6 +521,16 @@
   $('guideToggle').addEventListener('click', toggleGuide);
   $('soundToggle').addEventListener('click', toggleSound);
   $('appearanceOpen').onclick = () => $('appearance').showModal();
+  function toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {});
+  }
+  $('fsToggle').onclick = toggleFullscreen;
+  $('immersiveExit').onclick = () => {
+    leftImmersive = true;
+    if (document.fullscreenElement) document.exitFullscreen();
+    render();
+  };
+  document.addEventListener('fullscreenchange', render);
   $('rhythmToggle').onclick = () => { showRhythm = !showRhythm; render(); };
   const demoUrl = new URL(location.href);
   if (sim) {
@@ -518,7 +552,7 @@
     else if (k === 'n') { round++; net.send({ type: 'mark', label: `round ${round}` }); resetRound(); flash(`round ${round}`); }
     else if (k === 'd') { showDebug = !showDebug; $('debug').classList.toggle('hidden', !showDebug); $('parts').classList.toggle('hidden', !showDebug); $('hint').style.display = showDebug ? '' : 'none'; }
     else if (k === 't') showRhythm = !showRhythm;
-    else if (k === 'f') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }
+    else if (k === 'f') toggleFullscreen();
     else return;
     render();
   });

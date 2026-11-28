@@ -37,7 +37,7 @@
       <a id="demo" class="demo" href="?sim=1">Try a demo</a>
     </div>
     <div class="visual">
-      <div class="visual-head"><span id="sessionMode">Shared pulse</span><span id="connectionCount">0 of 2 connected</span></div>
+      <div class="visual-head"><span id="sessionMode">Shared pulse</span><span class="head-right"><span id="connectionCount">0 of 2 connected</span><button id="fsToggle" type="button">Full screen</button><button id="immersiveExit" type="button" aria-label="Leave full-screen view">Exit ×</button></span></div>
       <div class="stage">
         <div class="field">
           <div id="breathring" aria-hidden="true"></div>
@@ -86,16 +86,16 @@
   </dialog>
 <div id="rhythm" aria-label="How the heart rhythms compare">
   <div class="rcol">
-    <div class="rtitle"><span>BEATS, LAST 6 SECONDS</span><span class="rsub">green line = both beat together</span></div>
+    <div class="rtitle"><span>Heartbeats</span><span class="rsub">last 6 seconds · green line = beat at the same moment</span></div>
     <canvas id="lanes"></canvas>
   </div>
   <div class="rcol">
-    <div class="rtitle"><span>SAME SPEED?</span><b id="rateVal">–</b></div>
+    <div class="rtitle"><span>Same speed?</span><b id="rateVal">–</b></div>
     <canvas id="rate"></canvas>
   </div>
   <div class="rcol">
-    <div class="rtitle"><span>IN STEP?</span><b id="phaseVal">–</b></div>
-    <canvas id="dial"></canvas>
+    <div class="rtitle"><span>In step?</span><b id="phaseVal">–</b></div>
+    <div class="instep"><canvas id="dial"></canvas><p class="rsub">Each heart runs one lap per beat. <b>In step</b> = the two dots run side by side, and the gap between them stays the same.</p></div>
   </div>
 </div>
 </main>

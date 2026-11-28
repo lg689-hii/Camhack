@@ -71,7 +71,11 @@
 .visual::before { content:''; position:absolute; inset:0; z-index:-1; background:radial-gradient(circle at 50% 38%, #efad6733, transparent 55%); opacity:0; transition:opacity 1.6s; }
 .synced .visual::before { opacity:1; }
 .visual-head { display:flex; justify-content:space-between; align-items:center; gap:8px; border-bottom:1px solid #ffffff22; padding:16px 24px; }
-.visual-head span:first-child { font:20px var(--serif); }
+.visual-head > span:first-child { font:20px var(--serif); }
+.head-right { display:flex; align-items:center; gap:16px; }
+.head-right button { display:none; background:none; border:1px solid #ffffff33; border-radius:6px; padding:7px 12px; font-size:12px; color:var(--moon); min-height:36px; }
+.head-right button:hover { border-color:#ffffff88; }
+.immersive .head-right button { display:inline-block; }
 #connectionCount { font-size:12px; color:var(--mist); }
 
 .stage { container-type:inline-size; padding:0 0 clamp(18px,3vw,34px); --hw:25; --hx:23; --rw:30; }
@@ -134,6 +138,10 @@
 body.rhythm #rhythm { display:grid; grid-template-columns:2fr 1.3fr 1fr; gap:24px; background:#243129; color:white; padding:20px; margin-bottom:22px; border-radius:6px; }
 .rcol { min-width:0; } .rtitle { font-size:12px; display:flex; justify-content:space-between; gap:8px; } .rsub { font-size:10px; }
 #rhythm canvas { display:block; width:100%; height:92px; }
+.rtitle span:first-child { font-weight:600; letter-spacing:.02em; } .rtitle b { font-weight:600; }
+.instep { display:grid; grid-template-columns:130px 1fr; align-items:center; gap:14px; }
+.instep canvas { height:124px !important; }
+.instep p { margin:0; font-size:12px; line-height:1.45; color:#ffffffa6; } .instep p b { color:#abe5a6; font-weight:600; }
 #hint { position:fixed; bottom:12px; left:50%; transform:translateX(-50%); text-align:center; padding:10px 18px; border-radius:6px; background:var(--ink); color:var(--paper); pointer-events:none; font-size:13px; }
 dialog {width:min(440px,92vw);border:0;border-radius:12px;background:var(--paper);color:var(--ink);padding:30px;box-shadow:0 18px 80px #17251c40;max-height:88dvh;}
 dialog::backdrop {background:#1a241dc2}
@@ -158,6 +166,24 @@ dialog .close {position:absolute;right:12px;top:12px;width:44px;height:44px;back
 .lab button:not(.primary) {background:var(--card)}.lab button.primary {color:white}
 .lab input[type=number] {background:white;color:var(--ink)}
 .handset.screenlight,.lab.screenlight {background:#fff;color:#182219;--card:#f0f2e9}
+/* ---------- both phones in: the session takes over the whole screen ---------- */
+body.immersive { --paper:#1f3029; --ink:#efece1; --muted:#b4c2b7; --line:#ffffff24; --accent:#abe5a6; background:var(--night); }
+.immersive .topbar { display:none; }
+.immersive .studio-main { width:auto; min-height:100dvh; display:flex; flex-direction:column; padding:0 clamp(16px,2.5vw,40px); }
+.immersive .practice { flex:1; grid-template-columns:minmax(250px,320px) minmax(0,1fr); align-items:center; gap:clamp(20px,3vw,48px); padding:clamp(14px,2vw,28px) 0; }
+.immersive .visual { background:var(--night); border-radius:0; overflow:visible; }
+.immersive .visual-head { border-bottom:0; padding:0 0 4px; }
+.immersive .stage { max-width:calc((100dvh - 230px) / .62); margin:0 auto; }
+body.immersive.rhythm .stage { max-width:calc((100dvh - 400px) / .62); }
+.immersive .session-copy h1 { font-size:clamp(30px,2.6vw,42px); }
+.immersive #steps li.done::before { background:#abe5a62e; border-color:transparent; color:#abe5a6; }
+.immersive .bar { background:#ffffff1f; }
+.immersive .tick { border-color:var(--night); }
+.immersive #coach { font-size:clamp(20px,1.6vw,26px); }
+.immersive .practice-tools { border-top-color:#ffffff1f; padding:4px 0; }
+.immersive #rhythm { background:#ffffff0d; margin-bottom:14px; }
+.immersive .demo { display:none; }
+
 @media (max-width:900px) {
   .practice { grid-template-columns:1fr; gap:24px; padding:24px 0; }
   .topbar { height:60px; } .topbar nav { gap:16px; }
@@ -177,6 +203,8 @@ dialog .close {position:absolute;right:12px;top:12px;width:44px;height:44px;back
   .visual-head { padding:12px 16px; }
   .label { font-size:18px; }
   body.rhythm #rhythm { grid-template-columns:1fr; }
+  .immersive .practice { grid-template-columns:1fr; }
+  .immersive .stage { max-width:none; }
 }
 @media (prefers-reduced-motion:reduce) {
   .heart.idle { animation:none; } .heart.beat,.handset #heart.beat,.handset #lens.beat { transform:none; }
