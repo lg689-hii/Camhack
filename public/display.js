@@ -78,7 +78,7 @@
     B: { bpm: null, quality: 0, finger: false, present: false, lastBeat: -1e9 },
   };
   let guide = { on: false, rate: Number(params.get('guide')) || 6, t0: 0 };
-  let wasFlooded = false;
+  let wasFlooded = false, reachedSync = false;
   let musicOn = false, ambient = null, mix = null, phoneOutput = false; // music.js soundscape, see "music" below
   let round = 0;
   let showDebug = params.get('debug') === '1';
@@ -495,7 +495,11 @@
     $('coach').classList.toggle('why', !!c.why);
     if (finale) { $('bond').textContent = 'In sync'; $('fill').style.width = '100%'; }
     document.body.classList.toggle('synced', meter.flooded || !!finale);
-    if (meter.flooded && !wasFlooded && !finale) { if (soundOn) playCue('chime'); if (musicOn) playCue('bloom'); }
+    if (meter.flooded && !wasFlooded && !finale) {
+      if (!reachedSync && soundOn) playCue('achievement');
+      reachedSync = true;
+      if (musicOn) playCue('bloom');
+    }
     if (meter.flooded !== wasFlooded) logEvent(meter.flooded ? 'sync' : 'unsync', { bond: Math.round(meter.bond * 100) / 100 });
     if (rec && meter.flooded !== wasFlooded) rec.event(meter.flooded ? 'sync' : 'unsync', { bond: Math.round(meter.bond * 100) / 100 });
     wasFlooded = meter.flooded;
@@ -535,7 +539,7 @@
     }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : 3600);
     if (rec) rec.event('finish', { seconds: Math.round(finale.ms / 1000) });
     logEvent('finish', { ms: finale.ms, t0: finale.t0, t1: finale.t1 });
-    finaleChime();
+    playCue('roundComplete');
     if (musicOn) playCue('bloom'); // the soundscape swells too
     sendCoach();
   }
@@ -544,14 +548,10 @@
     const h = $('finaleHeart');
     h.classList.remove('beat'); void h.offsetWidth; h.classList.add('beat');
   }
-  // the ending chime plays even with the heartbeat sound off; browsers only
-  // allow sound after the page has been clicked or a key pressed, so get the
-  // audio ready on the first interaction
+  // The completion cue also plays with heartbeat sound off, so prepare it on
+  // the first interaction that allows browser audio.
   document.addEventListener('pointerdown', ensureAudio, { once: true });
   document.addEventListener('keydown', ensureAudio, { once: true });
-  function finaleChime() {
-    playCue('chime');
-  }
   $('finaleSave').addEventListener('click', async (e) => {
     e.stopPropagation();
     const b = $('finaleSave'), old = b.textContent;
@@ -574,7 +574,7 @@
     logEvent('reset');
     endRun('reset');
     resetSettle();
-    meter.reset(); dataMeter.reset(); wasFlooded = false; reached.clear();
+    meter.reset(); dataMeter.reset(); wasFlooded = false; reachedSync = false; reached.clear();
     finale = null; attemptStart = null; attemptStartServer = null; hideFinale();
     timeline.reset(); sessionBeats.A = []; sessionBeats.B = []; followed = { A: [0, 0], B: [0, 0] }; why = null; bondHist.length = 0;
     breaths.A = []; breaths.B = []; lastTogether = 0; lastResult = { A: null, B: null };
@@ -907,18 +907,16 @@
     requestAnimationFrame(animateRhythm);
   })();
 
-  // ---- heartbeat tones and session cues
+  // ---- heartbeat and session cues
   let ac = null, soundOn = false;
   function ensureAudio() {
     if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
     if (ac.state === 'suspended') ac.resume();
+    if (!phoneOutput && !mix) mix = new SessionSound(ac, track);
   }
   function playCue(cue) {
     if (phoneOutput) net.send({ type: 'sessionCue', cue });
-    else if (ac) {
-      if (!mix) mix = new SessionSound(ac, track);
-      mix.play(cue);
-    }
+    else mix?.play(cue);
   }
 
   function toggleGuide() {
@@ -931,7 +929,6 @@
   function updateMusic() {
     if (!phoneOutput && musicOn) {
       ensureAudio();
-      if (!mix) mix = new SessionSound(ac, track);
       ambient = mix.ambient;
       ambient.start();
     } else if (ambient) ambient.stop();
@@ -953,10 +950,7 @@
   $('musicToggle').addEventListener('click', toggleMusic);
   function toggleSound() {
     soundOn = !soundOn;
-    if (soundOn) {
-      ensureAudio();
-      if (!phoneOutput && !mix) mix = new SessionSound(ac, track);
-    }
+    if (soundOn) ensureAudio();
     render();
   }
   $('guideToggle').addEventListener('click', toggleGuide);

@@ -236,11 +236,12 @@
   // phone stays silent (the big screen has its own sound). Browsers only allow
   // sound after a tap, so the audio is switched on by the Start button (or any tap).
   let soundOn = !!room && store.get('sound') !== false;
-  let ac = null;
+  let ac = null, roomMix = null;
   function ensureAudio() {
     try {
       if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
       if (ac.state === 'suspended') ac.resume();
+      if (room && soundOn && !roomMix) roomMix = new SessionSound(ac);
       // newer iPhones: play even when the ring/silent switch is on silent
       if (navigator.audioSession) navigator.audioSession.type = 'playback';
     } catch (e) {}
@@ -271,17 +272,8 @@
   function playPartnerBeat() {
     if (soundOn && ac) playHeartbeatTone(ac, player === 'A' ? 'B' : 'A');
   }
-  function chime() {
-    if (!soundOn || !ac) return;
-    const t = ac.currentTime;
-    [261.6, 329.6, 392.0, 523.3].forEach((freq, i) => {
-      const o = ac.createOscillator(), g = ac.createGain();
-      o.type = 'sine'; o.frequency.value = freq;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.15, t + 0.4 + i * 0.15);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 4);
-      o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 4.1);
-    });
+  function playRoundCue(cue) {
+    if (soundOn && ac?.state === 'running') roomMix?.play(cue);
   }
   let wasSynced = false;
   let lastFinaleId = null, historyLine = '';
@@ -319,7 +311,7 @@
     haptic: () => {}, // no vibration anywhere (it shakes the camera and corrupts the reading)
     fingerOn: () => !!freshRate() || !!(stream && finger),
     start: () => { ensureAudio(); showMeasuring(); startCamera(); },
-    playPartnerBeat, chime: () => chime(),
+    playPartnerBeat, playRoundCue,
     get started() { return !!stream || !!health; },
     get usingHealth() { return !!health; },
     guide: null,

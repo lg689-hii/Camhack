@@ -110,6 +110,13 @@ The phone page shows where to place your fingertip, then opens a circular camera
 
 The sound runs about 0.8 s ahead of the circle, so it swells together with it. The browser only allows sound after a click or key press, so press **Music** or **B** once. To use your own track instead of the generated chords, put the file in `public/` and open `display?track=yourfile.mp3`. It loops and still swells with the breath.
 
+## Round sound credits
+
+- First sync uses [Achievement.wav by Akatukoaut](https://freesound.org/people/Akatukoaut/sounds/500997/) under [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+- Round completion uses [Warm Success Notification by Zeno Sounds](https://freesound.org/people/zenosounds/sounds/878437/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+Both recordings have been adjusted in volume for the session mix.
+
 ## The rhythm panel (bottom of the big screen)
 
 It pictures how the two hearts beat (tempo and phase), once both hearts are beating. This is only a picture: the score comes from the heart-rate waves.

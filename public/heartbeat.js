@@ -39,14 +39,20 @@ function playBreathBell(ac, output = ac.destination) {
   }
 }
 
-// The display and the paired phones play the same mix through a switchable output.
+const sessionRecordings = {
+  heartbeat: '/heartbeat.wav',
+  achievement: '/achievement.wav',
+  roundComplete: '/warm-success-notification.wav',
+};
+
+// The display and phones use the same recordings and session cues.
 class SessionSound {
   constructor(ac, track) {
     this.ac = ac;
     this.output = ac.createGain();
     this.output.connect(ac.destination);
     this.ambient = new Ambient(ac, { track, output: this.output });
-    this.heartbeat = null;
+    this.recordings = {};
     this.heartbeatOutputs = { A: this.output, B: this.output };
     if (ac.createStereoPanner) {
       for (const [player, pan] of [['A', -0.55], ['B', 0.55]]) {
@@ -56,33 +62,42 @@ class SessionSound {
         this.heartbeatOutputs[player] = panner;
       }
     }
-    this.loadHeartbeat();
+    for (const [name, url] of Object.entries(sessionRecordings)) this.loadRecording(name, url);
   }
 
-  async loadHeartbeat() {
+  async loadRecording(name, url) {
     try {
-      const response = await fetch('/heartbeat.wav');
-      if (response.ok) this.heartbeat = await this.ac.decodeAudioData(await response.arrayBuffer());
+      const response = await fetch(url);
+      if (response.ok) this.recordings[name] = await this.ac.decodeAudioData(await response.arrayBuffer());
     } catch {
-      // The synthesized pulse is available while the recording is unavailable.
+      // The synthesized cues remain available while recordings are unavailable.
     }
   }
 
-  playHeartbeat(player) {
-    const output = this.heartbeatOutputs[player];
-    if (!this.heartbeat) return playHeartbeatTone(this.ac, player, output);
-    const beat = this.ac.createBufferSource();
-    beat.buffer = this.heartbeat;
-    beat.connect(output);
-    beat.start();
+  playRecording(name, output = this.output) {
+    const buffer = this.recordings[name];
+    if (!buffer) return false;
+    const source = this.ac.createBufferSource();
+    source.buffer = buffer;
+    source.connect(output);
+    source.start();
+    return true;
   }
 
   play(cue) {
     const ac = this.ac, t = ac.currentTime;
-    if (cue === 'A' || cue === 'B') return this.playHeartbeat(cue);
+    if (cue === 'A' || cue === 'B') {
+      const output = this.heartbeatOutputs[cue];
+      if (!this.playRecording('heartbeat', output)) playHeartbeatTone(ac, cue, output);
+      return;
+    }
+    if (cue === 'achievement' || cue === 'roundComplete') {
+      if (this.playRecording(cue)) return;
+      cue = 'chime';
+    }
     if (cue === 'bloom') return this.ambient.bloom();
     if (cue === 'breath') return playBreathBell(ac, this.output);
-    if (!['chime', 'breath', 'milestone'].includes(cue)) return;
+    if (cue !== 'chime' && cue !== 'milestone') return;
     const chord = cue === 'chime';
     const notes = chord ? [261.6, 329.6, 392, 523.3] : [660];
     notes.forEach((hz, i) => {

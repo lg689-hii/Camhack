@@ -50,7 +50,7 @@
   if (solo) { P[them].present = true; P[them].finger = true; P[them].quality = 0.9; }
   const LEVEL_NAMES = Object.keys(Bond.LEVELS);
   // the session, as A's phone works it out (B receives it)
-  let S = { bond: 0, flooded: false, stage: 0, guide: { on: false, rate: 6, t0: 0 }, text: { A: {}, B: {} },
+  let S = { bond: 0, flooded: false, reachedSync: false, stage: 0, guide: { on: false, rate: 6, t0: 0 }, text: { A: {}, B: {} },
     breaths: { A: [], B: [] }, followed: { A: [0, 0], B: [0, 0] }, finale: null, ms: null, startedAt: null,
     paused: false, pausedAt: null, pausedMs: 0, elapsed: 0, hold: 0, level: 'normal', C: null, gap: null, wob: null };
   let lastSyncAt = 0;
@@ -112,6 +112,10 @@
     else if (m.type === 'status' && m.player === them) Object.assign(P[them], { health: m.source === 'healthkit', finger: !!m.finger, moved: !!m.moved, quality: m.quality, bpm: m.bpm || P[them].bpm });
     else if (m.type === 'sync' && !host) {
       const wasFinale = !!S.finale;
+      if (S.startedAt && S.startedAt === m.startedAt) {
+        if (!S.reachedSync && m.reachedSync) HS.playRoundCue('achievement');
+        if (!wasFinale && m.finale) HS.playRoundCue('roundComplete');
+      }
       S = m; lastSyncAt = performance.now(); HS.guide = S.guide;
       if (S.ms && S.ms.seq !== shownMs) { shownMs = S.ms.seq; milestone(S.ms.text); }
       if (!S.finale && wasFinale) hideFinale();
@@ -202,7 +206,7 @@
   function resetRound() {
     logEvent('reset');
     meter.reset(); dataMeter.reset(); reached.clear(); resetSettle();
-    S.finale = null; S.flooded = false; S.ms = null; lastTogether = 0;
+    S.finale = null; S.flooded = false; S.reachedSync = false; S.ms = null; lastTogether = 0;
     S.breaths = { A: [], B: [] }; S.followed = { A: [0, 0], B: [0, 0] }; lastResult = { A: null, B: null };
     S.startedAt = null; S.paused = false; S.pausedAt = null; S.pausedMs = 0; S.elapsed = 0; S.hold = 0;
     why = null; bondHist.length = 0;
@@ -281,6 +285,7 @@
       const z = JSON.parse(sessionStorage.getItem(SNAP));
       if (!z || Date.now() - z.at > 15 * 60000 || !z.S || !z.S.startedAt) return;
       S = { ...S, ...z.S };
+      S.reachedSync = z.S.reachedSync ?? !!(z.flooded || z.held || S.finale);
       meter.setLevel(S.level || level); dataMeter.setLevel(S.level || level); level = S.level || level;
       meter.bond = z.bond || 0; meter.held = z.held || 0; meter.flooded = !!z.flooded;
       for (const k of ['A', 'B']) beats[k] = (z.beats && z.beats[k]) || [];
@@ -371,7 +376,7 @@
     if (!host) return;
     const L = meter.last;
     const msg = { type: 'sync', bond: Math.round(Math.max(0, Math.min(1, meter.bond)) * 1000) / 1000, flooded: meter.flooded || !!S.finale,
-      stage: S.stage, guide: S.guide, text: S.text, breaths: S.breaths, followed: S.followed, finale: S.finale, ms: S.ms, startedAt: S.startedAt,
+      reachedSync: S.reachedSync, stage: S.stage, guide: S.guide, text: S.text, breaths: S.breaths, followed: S.followed, finale: S.finale, ms: S.ms, startedAt: S.startedAt,
       paused: S.paused, pausedAt: S.pausedAt, pausedMs: S.pausedMs, elapsed: Math.round(elapsedNow()), hold: Math.round(meter.hold * 100) / 100,
       holdMs: meter.holdMs, level: S.level,
       C: L.C ?? null, gap: L.fA && L.fB ? Math.abs(L.fA - L.fB) : null, wob: L.wobbleA != null ? [L.wobbleA, L.wobbleB] : null };
@@ -417,6 +422,10 @@
           if (meter.bond >= v && !reached.has(v)) { reached.add(v); S.ms = { seq: ++msSeq, text }; shownMs = msSeq; milestone(text); }
         }
         if (S.startedAt && !S.finale) timeline.add(net.serverNow(), meter.last.C, meter.bond);
+        if (meter.flooded && !S.reachedSync) {
+          S.reachedSync = true;
+          HS.playRoundCue('achievement');
+        }
         if (meter.won && !S.finale) {
           const L = meter.last;
           S.finale = { id: `${HS.room}-${++finaleSeq}-${S.startedAt}`, ms: elapsedNow(), t0: S.startedAt, t1: net.serverNow(),
@@ -424,6 +433,7 @@
             stretch: Summary.bestStretch(timeline.samples), followed: S.followed, level: S.level,
             bpm: { A: L.fA || null, B: L.fB || null } };
           logEvent('finish', { ms: S.finale.ms, t0: S.finale.t0, t1: S.finale.t1 });
+          HS.playRoundCue('roundComplete');
         }
       }
       const c = coach();
@@ -588,13 +598,9 @@
     const fingerBad = !myAdvice.finger || !live(me);
     $('duoFinger').classList.toggle('on', fingerBad && !S.finale);
     $('duoFingerText').textContent = !myAdvice.finger ? (myAdvice.msg || 'Put your fingertip back on the camera') : (myAdvice.tip || myAdvice.msg || 'Hold still…');
-    // reaching sync: chime; winning: the ending after the hearts have merged
-    if (synced && !wasSynced) HS.chime();
-    wasSynced = synced;
     if (S.finale && !historySaved) saveHistory(true);
     if (S.finale && !finaleOn && !finaleTimer) finaleTimer = setTimeout(showFinale, calm ? 600 : 3600);
   }
-  let wasSynced = false;
   setInterval(render, 250);
 
   // ---------------------------------------------------------------- the ending
