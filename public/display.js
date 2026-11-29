@@ -175,7 +175,9 @@
     }
     if (m.type === 'beat') {
       p.health = m.source === 'healthkit';
-      onBeat(m.player, m.t, m.bpm, m.quality, !!(m.moved || m.bridge)); // bridge = AirPods filling a gap: drawn, not scored
+      // every beat the phone shows is scored, moving finger or not; only beats the
+      // AirPods helper made up (bridge) or flagged as far off (airOff) are just drawn
+      onBeat(m.player, m.t, m.bpm, m.quality, !!(m.bridge || m.airOff));
     }
   }
 

@@ -739,14 +739,14 @@
       clearTimeout(pulseAnimationTimer);
       pulseAnimationTimer = setTimeout(() => lens.classList.remove('beat'), 300);
     }
-    // "live" = a few clean, regular beats in a row. Until then the big
-    // screen isn't fed, so its heart doesn't twitch on a finger still settling
-    const d = current();
-    if (!live && beat.bpm && d.quality >= 0.5 && d.ibis.length >= 4 && alignedFor() >= ALIGN_HOLD) live = true;
+    // "live" = the phone has a heart rate (the moment it shows a bpm): from
+    // then on every beat goes to the big screen / partner, even while the
+    // finger isn't perfectly still
+    if (!live && beat.bpm) live = true;
     if (live && beat.bpm) {
       // moved: the brightness jumped (finger or phone shifted) within the last
-      // second, so this beat's timing can't be trusted. It is still sent and
-      // drawn, but the bond score skips it.
+      // second. Sent as it is and scored anyway (the score drops odd beats by
+      // itself); it only drives the "keep still" hints.
       const moved = beat.t - diag.movedAt < 1000;
       // AirPods helper: an interval far from the AirPods' rate isn't scored either
       const offF = beat.filled ? airOff(beat.filled) : false, off = airOff(beat.t);
@@ -754,8 +754,8 @@
       // net.rec: sent now AND kept until the server confirms it is stored
       if (beat.filled) net.rec({ type: 'beat', player, room, match, t: beat.filled + net.offset, bpm, camBpm: beat.bpm, quality: beat.quality, filled: true, moved: moved || offF, airOff: offF || undefined, air: a, ch: channel }); // repaired missed beat
       net.rec({ type: 'beat', player, room, match, t: beat.t + net.offset, bpm, camBpm: beat.bpm, quality: beat.quality, moved: moved || off, airOff: off || undefined, air: a, ch: channel, tl: Math.round(beat.t * 10) / 10 });
-      if (beat.filled) emit('beat', { t: beat.filled + net.offset, bpm, quality: beat.quality, filled: true, moved: moved || offF });
-      emit('beat', { t: beat.t + net.offset, bpm, quality: beat.quality, moved: moved || off });
+      if (beat.filled) emit('beat', { t: beat.filled + net.offset, bpm, quality: beat.quality, filled: true, moved: moved || offF, airOff: offF || undefined });
+      emit('beat', { t: beat.t + net.offset, bpm, quality: beat.quality, moved: moved || off, airOff: off || undefined });
     }
     render();
   }
