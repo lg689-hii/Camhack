@@ -650,8 +650,6 @@ button.online-choice:active,.online-choice.picked { transform:scale(.98); border
 .duo-card-head { display:flex; justify-content:space-between; align-items:baseline; font-size:13px; color:var(--mist); margin-bottom:6px; }
 .duo-card-head b { font-weight:600; color:var(--moon); } .duo-card-head b.together { color:#abe5a6; }
 #duoWaves { display:block; width:100%; height:86px; }
-.duo-beats { margin:-2px -4px -2px; }
-#duoBeats { display:block; width:100%; height:42px; }
 .duo-legend { display:flex; gap:14px; font-size:12px; color:var(--mist); margin-top:6px; }
 .duo-legend span::before { content:''; display:inline-block; width:14px; height:3px; border-radius:3px; vertical-align:middle; margin-right:6px; background:var(--duo-a); }
 .duo-legend .them::before { background:var(--duo-b); }

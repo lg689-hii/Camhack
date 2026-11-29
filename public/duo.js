@@ -700,7 +700,6 @@
       B: { x: pos[them] + ox, y: cy + oy, r, env: clock.env(them), live: clock.h[them].amp },
       bond, breath: size, guideOn: !!g, together: clock.together(), merged: mergeT > 0.9, mergeX: cx + ox, mergeY: cy + oy,
     });
-    drawBeatLine($('duoBeats'), net.serverNow(), [{ beats: beats[me], color: colours.A }, { beats: beats[them], color: colours.B }]);
     drawWaves(net.serverNow(), g);
   }
   requestAnimationFrame(frame);
