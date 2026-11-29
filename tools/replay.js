@@ -31,7 +31,7 @@ console.log(`${entries.length} messages over ${((entries[entries.length - 1].ts 
 function connect(player) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url);
-    ws.on('open', () => { ws.send(JSON.stringify({ type: 'hello', role: 'phone', player, match: process.env.MATCH || '' })); // MATCH=K7M2: the big screen's code (shown under its QR codes) resolve(ws); });
+    ws.on('open', () => { ws.send(JSON.stringify({ type: 'hello', role: 'phone', player, match: process.env.MATCH || '' })); resolve(ws); }); // MATCH=K7M2: the big screen's code
     ws.on('error', reject);
     ws.on('message', (d) => { if (JSON.parse(d).type === 'replaced') { console.error(`a real phone took slot ${player}`); process.exit(1); } });
   });

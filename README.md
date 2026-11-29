@@ -167,3 +167,7 @@ Open `…/lab` on a single phone. No second phone or big screen is needed.
 4. **Report:** the verdict, either **sensing problem** (the pulse isn't visible in the raw signal, so fix the light, finger or lens, or go native app / clip-on sensor) or **detector problem** (the signal is fine, so fix it in software). It also shows the same recording run through three methods: the current detector, the detector plus spike repair, and a rhythm-based rate (autocorrelation). There are plots of the signal, the spectrum and the raw channels.
 
 Each run is added to a **trials table**, so you can change one thing at a time and compare. **Download recording** saves the raw frames as JSON for offline tuning. The analysis code is in `public/lab-algos.js`, and `node test/test-lab.js` tests it.
+
+## Matches: several big screens at once
+
+Each big screen makes its own match code (shown under "Scan a code each", and in its address as `?m=K7M2`). Its QR codes carry that code (`/phone?p=A&m=K7M2`), so phones join that screen only; other screens on the same site run their own matches. Reloading the screen keeps its code; open `/display?m=K7M2` to pick one. Recordings are kept per match (`..._screen-K7M2.jsonl`). A phone link without `m=` goes to the old shared match. The test tools take `MATCH=K7M2 node tools/sim-phone.js A 72`.
