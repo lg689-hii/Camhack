@@ -142,7 +142,7 @@ Demo runs (`?sim=1`) are marked and skipped by the script unless you add `--demo
 
 ## Recordings: tune on real data after the fact
 
-The server records every session: locally to `recordings/<time>.jsonl`, and on Cloudflare at `/recordings`. That includes beats, status, rounds marked with **N**, and the phones' raw camera brightness at ~30 fps. Set `RECORD=0` to turn this off.
+The server records every session (big screen and online rooms): locally to `recordings/<name>.jsonl`, and on Cloudflare at `/recordings`. That includes every camera frame from each phone (finger on or off), every beat and status, the display's score every second, events, the guide, and Lab runs. Pages keep their data until the server confirms it is stored, so a dropped connection, a reload or a deploy loses nothing. Download everything with `node tools/fetch-recordings.js https://camhack.lg689.workers.dev`. Format: [RECORDINGS.md](RECORDINGS.md). Set `RECORD=0` to turn this off.
 
 ```bash
 npm run analyse -- recordings/<file>.jsonl                 # bond timeline per round, as the display saw it

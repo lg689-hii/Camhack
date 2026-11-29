@@ -188,10 +188,12 @@
     if (!host || !LEVEL_NAMES.includes(name)) return;
     level = name; store.set('level', name);
     meter.setLevel(name); S.level = name;
+    logEvent('level', { to: name });
     sendSync(true); render();
   }
 
   function resetRound() {
+    logEvent('reset');
     meter.reset(); reached.clear(); resetSettle();
     S.finale = null; S.flooded = false; S.ms = null; lastTogether = 0;
     S.breaths = { A: [], B: [] }; S.followed = { A: [0, 0], B: [0, 0] }; lastResult = { A: null, B: null };
@@ -373,6 +375,19 @@
     net.send(msg);
   }
 
+  // ---- recording (RECORDINGS.md): A's phone runs the session, so it records
+  // what it decided: a 'score' snapshot every second and events (start,
+  // finish, reset, level). The server also keeps every sync/ctl message.
+  const logEvent = (name, data = {}) => { if (host) net.rec({ type: 'event', name, room: HS.room, level: S.level, mode: meter.opts.mode, solo: !!solo, ...data }); };
+  if (host) setInterval(() => {
+    const L = meter.last || {}, r = (x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x ?? null);
+    const pick = {};
+    for (const k of ['mode', 'guideMode', 'raw', 'breath', 'rate', 'C', 'fA', 'fB', 'spanMs', 'followA', 'followB', 'shareA', 'shareB', 'swingA', 'swingB', 'phaseDiffDeg', 'agree', 'wobbleA', 'wobbleB', 'lagMs'])
+      if (L[k] !== undefined) pick[k] = r(L[k]);
+    net.rec({ type: 'score', room: HS.room, solo: !!solo, level: S.level, bond: r(meter.bond), flooded: meter.flooded, held: Math.round(meter.held || 0), won: !!meter.won,
+      finale: !!S.finale, paused: !!S.paused, startedAt: S.startedAt, live: { A: live('A'), B: live('B') }, guide: S.guide && S.guide.on ? S.guide : null, ...pick });
+  }, 1000);
+
   if (host) {
     loadSnapshot();
     setInterval(() => {
@@ -398,6 +413,7 @@
             gap0: meter.gap0 ?? null, gapEnd: L.gap ?? (L.fA && L.fB ? Math.abs(L.fA - L.fB) : null),
             stretch: Summary.bestStretch(timeline.samples), followed: S.followed, level: S.level,
             bpm: { A: L.fA || null, B: L.fB || null } };
+          logEvent('finish', { ms: S.finale.ms, t0: S.finale.t0, t1: S.finale.t1 });
         }
       }
       const c = coach();

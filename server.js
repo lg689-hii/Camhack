@@ -7,9 +7,16 @@
 //   any    -> {type:'ping', c}                  server -> {type:'pong', c, s}   (clock sync)
 //   phone  -> {type:'hello', role:'phone', player:'A'|'B'}
 //   display-> {type:'hello', role:'display'}
-//   phone  -> {type:'beat', t, bpm, quality}    t is in SERVER time (ms)
-//   phone  -> {type:'status', finger, bpm, quality, torch}
-//   phone  -> {type:'samples', data:[[t, r, g, b], ...]}   raw brightness (t in server time), recorded only
+//   phone  -> {type:'beat', t, bpm, quality, moved, sid, seq}    t is in SERVER time (ms)
+//   phone  -> {type:'status', finger, bpm, quality, torch, sid, seq}
+//   phone  -> {type:'samples', cols, data:[[t, r, g, b, coverage, saturated, finger], ...], sid, seq}   every camera frame, recorded only
+//   phone  -> {type:'camera'|'device'|'score'|'event', ..., sid, seq}  recorded only (score/event: online host)
+//   display-> {type:'score'|'event'|'device'|'run', ..., sid, seq}     recorded only
+//   server -> sender: {type:'ack', sid, upto}  everything up to seq `upto` of page load `sid` is
+//             safely stored. Until then the page keeps it and sends it again after a
+//             reconnect (with resend: true; resent beats are not passed on). See RECORDINGS.md.
+//   POST /upload {kind:'lab', ...}             a Lab run (lab.js); 200 once stored
+//   GET /recordings[?format=json | ?name=...]  list / index / download one session
 //   display-> {type:'guide', on, rate}          breathing guide (rate = breaths/min)
 //   display-> {type:'mark', label}              marks a moment in the recording
 //   display-> {type:'coach', bond, stage, flooded, A:{text, breaths}, B:{...}}   relayed to the phones (not recorded)
@@ -28,7 +35,7 @@
 //   server -> phones in the room: {type:'presence', A, B, room}
 //   beat / status from one phone are passed to the other phone (with `player`);
 //   {type:'sync', ...} and {type:'ctl', ...} are passed on as they are (A's phone
-//   runs the session and sends 'sync'; B's phone sends 'ctl' requests). Not recorded.
+//   runs the session and sends 'sync'; B's phone sends 'ctl' requests). All recorded.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -38,24 +45,114 @@ const PORT = process.env.PORT || 3000;
 const PUBLIC = path.join(__dirname, 'public');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 
-// ---- recording: every session goes to recordings/<time>.jsonl, so the
-// maths can be re-run and tuned later on real data (tools/analyse.js)
+// ---- recording (RECORDINGS.md): every session (big screen, or one online
+// room) goes to recordings/<name>.jsonl plus <name>.meta.json, written about
+// once a second. Pages get an ack once their data is on disk.
+const Recorder = require('./lib/recorder.js');
 const RECORD = process.env.RECORD !== '0';
-let recStream = null;
-function record(entry) {
+const REC_DIR = process.env.REC_DIR || path.join(__dirname, 'recordings');
+const rec = new Recorder();
+const sidSocket = new Map(); // page load (sid) -> its socket, for acks
+let flushTimer = null, flushing = Promise.resolve();
+const announced = new Set();
+function scheduleFlush() { if (!flushTimer) flushTimer = setTimeout(() => { flushTimer = null; flushNow(); }, 1000); }
+function flushNow() {
+  flushing = flushing.then(async () => {
+    const batches = rec.take();
+    if (!batches.length) return;
+    await fs.promises.mkdir(REC_DIR, { recursive: true });
+    for (const b of batches) {
+      const file = path.join(REC_DIR, b.name + '.jsonl');
+      try {
+        await fs.promises.appendFile(file, b.text);
+        await fs.promises.writeFile(path.join(REC_DIR, b.name + '.meta.json'), JSON.stringify(b.meta, null, 1));
+      } catch (e) { console.error('recording failed:', e.message); rec.failed(b); continue; }
+      if (!announced.has(b.name)) { announced.add(b.name); console.log(`recording to ${path.relative(process.cwd(), file)}`); }
+      for (const a of rec.stored(b)) send(sidSocket.get(a.sid), { type: 'ack', sid: a.sid, upto: a.upto });
+    }
+  });
+  return flushing;
+}
+// server-made lines (guide, presence, connections)
+function record(entry, key = '') {
   if (!RECORD) return;
-  if (!recStream) {
-    const dir = path.join(__dirname, 'recordings');
-    fs.mkdirSync(dir, { recursive: true });
-    const file = path.join(dir, new Date().toISOString().replace(/[:.]/g, '-') + '.jsonl');
-    recStream = fs.createWriteStream(file, { flags: 'a' });
-    console.log(`recording to ${path.relative(process.cwd(), file)}`);
+  rec.add(key, entry, null);
+  scheduleFlush();
+}
+// a message from a page. Returns false if it was a repeat (already recorded):
+// then it must not be passed on again either.
+function recordFrom(ws, key, m, extra) {
+  if (m.sid && m.seq) sidSocket.set(m.sid, ws);
+  if (!RECORD) { if (m.sid && m.seq) send(ws, { type: 'ack', sid: m.sid, upto: m.seq }); return true; }
+  if (m.sid && m.seq && rec.duplicate(m.sid, m.seq)) {
+    const d = rec.durable(m.sid);
+    if (d) send(ws, { type: 'ack', sid: m.sid, upto: d });
+    return false;
   }
-  recStream.write(JSON.stringify({ ts: Date.now(), ...entry }) + '\n');
+  rec.add(key, { ...m, ...extra }, m.sid && m.seq ? { sid: m.sid, seq: m.seq } : null);
+  scheduleFlush();
+  return true;
+}
+// which session a phone's message belongs to (a resent message keeps its own room)
+const keyOf = (ws, m) => (typeof m.room === 'string' ? cleanRoom(m.room) : ws.room || '');
+const PHONE_REC = new Set(['beat', 'status', 'samples', 'camera', 'device', 'score', 'event']);
+const DISPLAY_REC = new Set(['score', 'event', 'device', 'run']);
+
+// recordings over http: list, JSON index, download
+async function listRecordings() {
+  let files = [];
+  try { files = await fs.promises.readdir(REC_DIR); } catch (e) {}
+  const out = [];
+  for (const f of files.filter((x) => x.endsWith('.jsonl'))) {
+    const name = f.slice(0, -6);
+    let meta = { name, legacy: true };
+    try { meta = JSON.parse(await fs.promises.readFile(path.join(REC_DIR, name + '.meta.json'), 'utf8')); } catch (e) {}
+    try { meta.size = (await fs.promises.stat(path.join(REC_DIR, f))).size; } catch (e) {}
+    out.push(meta);
+  }
+  return out.sort((a, b) => (a.name < b.name ? 1 : -1));
+}
+async function recordingsHttp(req, res, url) {
+  await flushNow();
+  const name = url.searchParams.get('name');
+  if (name) {
+    if (!/^[\w.-]+$/.test(name)) { res.writeHead(400); return res.end(); }
+    const file = path.join(REC_DIR, name + '.jsonl');
+    if (!fs.existsSync(file)) { res.writeHead(404); return res.end('not found'); }
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Content-Disposition': `attachment; filename="${name}.jsonl"` });
+    return fs.createReadStream(file).pipe(res);
+  }
+  const list = await listRecordings();
+  if (url.searchParams.get('format') === 'json') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ schema: Recorder.SCHEMA, sessions: list }));
+  }
+  res.writeHead(200, { 'Content-Type': 'text/html' });
+  res.end(recordingsPage(list));
+}
+function recordingsPage(list) {
+  const esc = (x) => String(x).replace(/[<&"]/g, (c) => ({ '<': '&lt;', '&': '&amp;', '"': '&quot;' }[c]));
+  const rows = list.map((m) => `<li><a href="/recordings?name=${encodeURIComponent(m.name)}">${esc(m.name)}.jsonl</a> ${m.lines ? `· ${m.lines} lines` : ''} ${m.size || m.bytes ? `· ${((m.size || m.bytes) / 1e6).toFixed(2)} MB` : ''} ${m.players && m.players.length ? '· ' + esc(m.players.join(', ')) : ''}</li>`).join('');
+  return `<!doctype html><meta charset="utf-8"><title>Recordings</title><h1>Recorded sessions</h1><p>Download everything with <code>node tools/fetch-recordings.js &lt;this site&gt;</code>. Format: RECORDINGS.md. <a href="/recordings?format=json">JSON index</a></p><ul>${rows || '<li>none yet</li>'}</ul>`;
+}
+// POST /upload: a Lab run. 200 once it is on disk.
+function uploadHttp(req, res) {
+  let size = 0; const parts = [];
+  req.on('data', (c) => { size += c.length; if (size > 20e6) { res.writeHead(413); res.end(); req.destroy(); } else parts.push(c); });
+  req.on('end', async () => {
+    let body;
+    try { body = JSON.parse(Buffer.concat(parts).toString('utf8')); } catch (e) { res.writeHead(400); return res.end('bad json'); }
+    const kind = body.kind === 'lab' ? 'lab' : 'upload';
+    if (RECORD) { rec.add(kind, { type: kind, ...body }, null); await flushNow(); }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('{"ok":true}');
+  });
 }
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (url.pathname === '/recordings') return recordingsHttp(req, res, url);
+  if (url.pathname === '/upload' && req.method === 'POST') return uploadHttp(req, res);
 
   let file = url.pathname === '/' ? '/display.html' : url.pathname;
   if (!path.extname(file)) file += '.html'; // /phone -> phone.html (same as on Cloudflare)
@@ -95,6 +192,7 @@ function presence(room = '') {
     const s = slotsOf(room);
     const msg = { type: 'presence', A: !!s.A, B: !!s.B, room };
     for (const p of ['A', 'B']) send(s[p], msg);
+    record(msg, room);
     return;
   }
   const msg = { type: 'presence', A: !!phones.A, B: !!phones.B };
@@ -112,6 +210,7 @@ wss.on('connection', (ws) => {
     if (m.type === 'hello') {
       if (m.role === 'display') {
         displays.add(ws); ws.role = 'display';
+        record({ type: 'conn', role: 'display', up: true });
         send(ws, guide);
         presence();
       }
@@ -140,6 +239,7 @@ wss.on('connection', (ws) => {
           old.close();
         }
         slots[p] = ws; ws.role = 'phone'; ws.player = p; ws.room = room; ws.key = key;
+        record({ type: 'conn', role: 'phone', player: p, up: true, dev: key || String(m.dev || '').slice(0, 40) || undefined }, room);
         console.log(`phone ${p} connected${room ? ' to online room ' + room : ''}`);
         if (room) send(ws, { type: 'joined', room, player: p });
         else send(ws, guide);
@@ -151,6 +251,10 @@ wss.on('connection', (ws) => {
     if (ws.role === 'phone' && ws.room) {
       // online room: the two phones talk to each other
       const other = slotsOf(ws.room)[ws.player === 'A' ? 'B' : 'A'];
+      if (PHONE_REC.has(m.type) || m.type === 'sync' || m.type === 'ctl') {
+        const fresh = recordFrom(ws, keyOf(ws, m), m, { role: 'phone', player: m.player || ws.player });
+        if (!fresh || m.resend) return; // already passed on the first time
+      }
       if (m.type === 'beat' || m.type === 'status') send(other, { ...m, player: ws.player });
       else if (m.type === 'sync' || m.type === 'ctl') {
         const s = JSON.stringify({ ...m, player: ws.player });
@@ -160,19 +264,19 @@ wss.on('connection', (ws) => {
     }
 
     if (ws.role === 'phone') {
+      if (!PHONE_REC.has(m.type)) return;
+      const fresh = recordFrom(ws, keyOf(ws, m), m, { role: 'phone', player: m.player || ws.player });
+      if (!fresh || m.resend) return; // already passed on the first time
       if (m.type === 'beat' || m.type === 'status') {
-        const msg = { ...m, player: ws.player };
-        toDisplays(msg);
-        record(msg);
-        // the other phone feels this heartbeat (a vibration in the iPhone app)
+        toDisplays({ ...m, player: ws.player });
+        // the other phone hears this heartbeat
         if (m.type === 'beat' && !m.filled) send(phones[ws.player === 'A' ? 'B' : 'A'], { type: 'partnerBeat', t: m.t });
-      } else if (m.type === 'samples' && Array.isArray(m.data)) {
-        record({ type: 'samples', player: ws.player, data: m.data });
       }
       return;
     }
 
     if (ws.role === 'display') {
+      if (DISPLAY_REC.has(m.type)) { recordFrom(ws, '', m, { role: 'display' }); return; }
       if (m.type === 'guide') {
         const rate = Math.max(3, Math.min(20, Number(m.rate) || 6));
         // restart the cycle on every change, so "breathe in" always comes first
@@ -193,7 +297,9 @@ wss.on('connection', (ws) => {
 
   ws.on('close', () => {
     displays.delete(ws);
+    if (ws.role === 'display') record({ type: 'conn', role: 'display', up: false });
     if (ws.role !== 'phone') return;
+    record({ type: 'conn', role: 'phone', player: ws.player, up: false }, ws.room || '');
     const room = ws.room || '';
     const slots = slotsOf(room);
     if (slots[ws.player] === ws) {
@@ -211,3 +317,5 @@ server.listen(PORT, () => {
   if (!process.env.HS_LAUNCHER) console.log(`Phones need HTTPS for the camera: use  npm run go  instead (starts a tunnel too)`);
   if (!RECORD) console.log('recording is off (RECORD=0)');
 });
+// store what is buffered before stopping
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { flushNow().finally(() => process.exit(0)); });

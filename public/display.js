@@ -45,6 +45,7 @@
     level = name; meter.setLevel(name);
     for (const k of ['on', 'off', 'rate', 'holdMs', 'cFull']) if (k in opts) { if (k === 'cFull') meter.opts.cFull = opts.cFull; else meter[k] = opts[k]; }
     flash(`Level: ${Bond.LEVELS[name].label}`);
+    logEvent('level', { to: name });
   }
   // the two bars mean different things in the new (trend) scoring
   if (meter.opts.mode === 'trend') {
@@ -112,9 +113,23 @@
   }
 
   // A preview uses its own clock and cannot change a paired session.
-  const net = sim ? { serverNow: Date.now, send() {} } : Net({ type: 'hello', role: 'display' }, onMessage, (up) => {
+  const net = sim ? { serverNow: Date.now, send() {}, rec() {} } : Net({ type: 'hello', role: 'display' }, onMessage, (up) => {
     if (up && params.has('guide') && !sentInitialGuide) { sentInitialGuide = true; setGuide(true, guide.rate); }
   });
+  // ---- recording (RECORDINGS.md): what the big screen decided, kept on the
+  // server next to the phones' raw data. logEvent = something happened;
+  // every second a 'score' snapshot of the meter.
+  const logEvent = (name, data = {}) => net.rec({ type: 'event', name, round, level, mode: meter.opts.mode, ...data });
+  net.rec({ type: 'device', page: 'display', ua: navigator.userAgent, url: location.search, settings: meterSettings() });
+  setInterval(() => {
+    if (!P.A.present && !P.B.present) return; // no phones: nothing to score
+    const L = meter.last || {}, r = (x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x ?? null);
+    const pick = {};
+    for (const k of ['mode', 'guideMode', 'raw', 'breath', 'rate', 'C', 'R', 'PLV', 'tempo', 'fA', 'fB', 'spanMs', 'followA', 'followB', 'shareA', 'shareB', 'swingA', 'swingB', 'phaseDiffDeg', 'agree', 'wobbleA', 'wobbleB', 'lagMs'])
+      if (L[k] !== undefined) pick[k] = r(L[k]);
+    net.rec({ type: 'score', round, level, bond: r(meter.bond), flooded: meter.flooded, held: Math.round(meter.held || 0), won: !!meter.won,
+      finale: !!finale, live: { A: live('A'), B: live('B') }, guide: guide.on ? { rate: guide.rate, t0: guide.t0 } : null, ...pick });
+  }, 1000);
 
   function onMessage(m) {
     if (m.type === 'presence') {
@@ -442,6 +457,7 @@
     document.body.classList.toggle('synced', meter.flooded || !!finale);
     $('flood').classList.toggle('on', meter.flooded || !!finale);
     if (meter.flooded && !wasFlooded && !finale) { chime(); if (musicOn && ambient) ambient.bloom(); }
+    if (meter.flooded !== wasFlooded) logEvent(meter.flooded ? 'sync' : 'unsync', { bond: Math.round(meter.bond * 100) / 100 });
     if (rec && meter.flooded !== wasFlooded) rec.event(meter.flooded ? 'sync' : 'unsync', { bond: Math.round(meter.bond * 100) / 100 });
     wasFlooded = meter.flooded;
   }
@@ -479,6 +495,7 @@
       requestAnimationFrame(() => el.classList.add('on'));
     }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : 3600);
     if (rec) rec.event('finish', { seconds: Math.round(finale.ms / 1000) });
+    logEvent('finish', { ms: finale.ms, t0: finale.t0, t1: finale.t1 });
     finaleChime();
     if (typeof musicOn !== 'undefined' && musicOn && ambient) ambient.bloom(); // the soundscape swells too
     sendCoach();
@@ -519,6 +536,7 @@
     if (soundOn) ding(660);
   }
   function resetRound() {
+    logEvent('reset');
     endRun('reset');
     resetSettle();
     meter.reset(); wasFlooded = false; reached.clear();
@@ -593,6 +611,7 @@
     if (!rec) return;
     const run = rec.finish(why);
     rec = null;
+    net.rec({ type: 'run', why, run }); // the whole run (RunLog format) on the server too
     if (run.samples.length >= 5) {
       sessionRuns.push(run); saveRuns(sessionRuns);
       flash(`Run saved: ${run.summary.verdict}. Press E to add notes or export.`);

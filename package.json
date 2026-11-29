@@ -9,7 +9,7 @@
   "scripts": {
     "go": "git pull --ff-only || echo \"(git pull skipped)\"; npm install --silent && node start.js",
     "start": "node server.js",
-    "test": "node test/test-maths.js && node test/test-runlog.js && node test/test-fx.js && node test/test-session.js && node test/test-guide.js",
+    "test": "node test/test-maths.js && node test/test-runlog.js && node test/test-fx.js && node test/test-session.js && node test/test-guide.js && node test/test-recorder.js",
     "sim": "node tools/sim-phone.js",
     "analyse": "node tools/analyse.js",
     "replay": "node tools/replay.js",

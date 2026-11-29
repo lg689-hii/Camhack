@@ -28,7 +28,11 @@ if (flags.breath === '0') opts.useBreath = false;
 const every = Number(flags.every || 5) * 1000;
 
 // ---- read and split into rounds at each mark
-const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+// (a message resent after a reconnect can be in the file twice: keep one per sid/seq)
+const seenSeq = new Set();
+const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+  .filter((e) => { if (!e.sid || !e.seq) return true; const k = e.sid + ':' + e.seq; if (seenSeq.has(k)) return false; seenSeq.add(k); return true; });
+if ('mode' in flags) opts.mode = flags.mode; // --mode=guide|classic|trend
 const rounds = [{ label: 'start', entries: [] }];
 for (const e of lines) {
   if (e.type === 'mark') rounds.push({ label: e.label, entries: [] });
@@ -61,9 +65,12 @@ rounds.forEach((round, i) => {
   if (flags.round !== undefined && Number(flags.round) !== i) return;
   const recorded = { A: [], B: [] }, samples = { A: [], B: [] };
   for (const e of round.entries) {
-    if (e.type === 'beat' && recorded[e.player]) recorded[e.player].push({ t: e.t, bpm: e.bpm, quality: e.quality });
+    if (e.type === 'beat' && recorded[e.player]) recorded[e.player].push({ t: e.t, bpm: e.bpm, quality: e.quality, moved: !!e.moved });
     if (e.type === 'samples' && samples[e.player]) samples[e.player].push(...e.data);
   }
+  for (const k of ['A', 'B']) { samples[k].sort((a, b) => a[0] - b[0]); recorded[k].sort((a, b) => a.t - b.t); }
+  // the breathing guide as it was at each moment (mode 'guide' listens for it)
+  const guides = lines.filter((e) => e.type === 'guide').map((e) => ({ at: e.t0 ?? e.ts, g: e }));
   const redet = { A: redetect(samples.A), B: redetect(samples.B) };
   const use = flags.redetect ? redet : recorded;
   if (!recorded.A.length && !recorded.B.length && !redet.A.length && !redet.B.length) return;
@@ -78,7 +85,7 @@ rounds.forEach((round, i) => {
 
   // replay through the same meter the display uses, in beat-time order,
   // with a 250 ms tick for "is this heart still live?"
-  const events = [...use.A.map((b) => ['A', b.t]), ...use.B.map((b) => ['B', b.t])].sort((x, y) => x[1] - y[1]);
+  const events = [...use.A.map((b) => ['A', b.t, b.moved]), ...use.B.map((b) => ['B', b.t, b.moved])].sort((x, y) => x[1] - y[1]);
   if (!events.length) return;
   const meter = new BondMeter(opts);
   const lastBeat = { A: -1e15, B: -1e15 };
@@ -88,8 +95,10 @@ rounds.forEach((round, i) => {
   console.log('   time  bpm A  bpm B |  rate (PLV) | together (C) |  raw  | bond');
   for (let t = t0; t <= tEnd + 250; t = nextTick, nextTick += 250) {
     while (ei < events.length && events[ei][1] <= t) {
-      const [who, bt] = events[ei++];
-      meter.beat(who, bt); lastBeat[who] = bt;
+      const [who, bt, moved] = events[ei++];
+      let g = null; for (const x of guides) if (x.at <= bt) g = x.g;
+      if (g !== meter._g) { meter._g = g; meter.setGuide(g); }
+      meter.beat(who, bt, !!moved); lastBeat[who] = bt;
     }
     meter.tick(t - lastBeat.A < 3000, t - lastBeat.B < 3000);
     peak = Math.max(peak, meter.bond);

@@ -224,6 +224,7 @@
         lastAnalysis = a; lastFrames = frames; lastMeta = meta;
         showReport(a, frames, ref);
         addTrial(a, meta);
+        uploadRun({ format: 'heart-sync-lab-v1', columns: ['t_ms', 'r', 'g', 'b', 'coverage', 'satR', 'satG'], meta, frames, result: labSummary(a) });
         $('runmsg').textContent = 'Done. Change one thing (lens, light, finger, pressure) and run again to compare.';
       } catch (e) {
         $('runmsg').textContent = 'Analysis failed: ' + e.message + '. Was the finger on the camera?';
@@ -289,6 +290,28 @@
           `<td style="color:${col}">${a.verdict.level}</td></tr>`;
       }).join('');
   }
+
+  // ---- every Lab run also goes to the server (RECORDINGS.md), kept in
+  // localStorage and retried until the server confirms it is stored
+  const PENDING = 'hs-lab-pending';
+  const labSummary = (a) => { try { return { verdict: a.verdict, best: a.best, snrDb: a.ch[a.best].snrDb, sd: Object.fromEntries(Object.entries(a.methods).map(([k, m]) => [k, m.stats && m.stats.sd])) }; } catch (e) { return null; } };
+  const pending = () => { try { return JSON.parse(localStorage.getItem(PENDING) || '[]'); } catch (e) { return []; } };
+  const setPending = (list) => { try { if (list.length) localStorage.setItem(PENDING, JSON.stringify(list)); else localStorage.removeItem(PENDING); } catch (e) {} };
+  async function postRun(body) {
+    const r = await fetch('/upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'lab', ...body }) });
+    if (!r.ok) throw new Error('upload ' + r.status);
+  }
+  async function uploadRun(body) {
+    body.id = body.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    try { await postRun(body); } catch (e) { const list = pending(); list.push(body); setPending(list.slice(-5)); }
+  }
+  async function retryPending() {
+    const list = pending();
+    const left = [];
+    for (const b of list) { try { await postRun(b); } catch (e) { left.push(b); } }
+    setPending(left);
+  }
+  retryPending(); setInterval(retryPending, 30000);
 
   function recordingBlob() {
     const body = { format: 'heart-sync-lab-v1', columns: ['t_ms', 'r', 'g', 'b', 'coverage', 'satR', 'satG'], meta: lastMeta, frames: lastFrames };

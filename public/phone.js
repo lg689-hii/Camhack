@@ -111,9 +111,10 @@
     guide: null,
   });
 
-  const hello = () => (room ? { type: 'hello', role: 'phone', player, room, key: deviceKey, join: joining || undefined } : { type: 'hello', role: 'phone', player });
+  const hello = () => (room ? { type: 'hello', role: 'phone', player, room, key: deviceKey, join: joining || undefined } : { type: 'hello', role: 'phone', player, dev: deviceKey });
   const net = Net(hello, onMessage, (up) => { render(); emit('net', { up }); });
   window.HS.net = net;
+  net.rec({ type: 'device', page: 'phone', dev: deviceKey, player, room, ua: navigator.userAgent, app: !!nativeApp, screen: [screen.width, screen.height, devicePixelRatio], url: location.search });
   window.HS.rehello = () => net.send(hello());
 
   function onMessage(m) {
@@ -148,7 +149,7 @@
     history.replaceState(null, '', '?' + params.toString());
     $('pA').classList.toggle('on', p === 'A');
     $('pB').classList.toggle('on', p === 'B');
-    net.send({ type: 'hello', role: 'phone', player: p });
+    net.send(hello());
   }
   $('pA').onclick = () => setPlayer('A');
   $('pB').onclick = () => setPlayer('B');
@@ -423,9 +424,9 @@
       finger = false; diag.fingerSince = null; det.r.reset(); det.g.reset(); live = false;
     }
     checkAlign(t);
+    // EVERY frame is recorded, finger on or not (columns: SAMPLE_COLS)
+    rawBatch.push([Math.round((t + net.offset) * 10) / 10, +r.toFixed(2), +g.toFixed(2), +b.toFixed(2), +(+coverage || 0).toFixed(3), +(+saturated || 0).toFixed(3), finger && nowFinger ? 1 : 0]);
     if (!finger || !nowFinger) { drawWave(); return; }
-
-    rawBatch.push([Math.round((t + net.offset) * 10) / 10, +r.toFixed(2), +g.toFixed(2), +b.toFixed(2)]);
 
     const br = det.r.push(t, r);
     const bg = det.g.push(t, g);
@@ -450,8 +451,9 @@
       // second, so this beat's timing can't be trusted. It is still sent and
       // drawn, but the bond score skips it.
       const moved = beat.t - diag.movedAt < 1000;
-      if (beat.filled) net.send({ type: 'beat', t: beat.filled + net.offset, bpm: beat.bpm, quality: beat.quality, filled: true, moved }); // repaired missed beat
-      net.send({ type: 'beat', t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality, moved });
+      // net.rec: sent now AND kept until the server confirms it is stored
+      if (beat.filled) net.rec({ type: 'beat', player, room, t: beat.filled + net.offset, bpm: beat.bpm, quality: beat.quality, filled: true, moved, ch: channel }); // repaired missed beat
+      net.rec({ type: 'beat', player, room, t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality, moved, ch: channel, tl: Math.round(beat.t * 10) / 10 });
       if (beat.filled) emit('beat', { t: beat.filled + net.offset, bpm: beat.bpm, quality: beat.quality, filled: true, moved });
       emit('beat', { t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality, moved });
     }
@@ -612,15 +614,25 @@
       (nativeOn && nativeStatus ? `<br>app camera: ${nativeStatus.lens} · ${nativeStatus.fps ?? '?'} fps · exposure ${nativeStatus.exposure} · ISO ${nativeStatus.iso ?? '?'} · shutter ${nativeStatus.shutterMs ?? '?'} ms${nativeStatus.error ? ' · ERROR ' + nativeStatus.error : ''}` : '');
   }
 
-  let samplesSent = 0;
+  // Recording (RECORDINGS.md): the raw frames go out every half second through
+  // net.rec, which keeps them until the server confirms they are stored, so a
+  // dropped connection or a server restart loses nothing.
+  const SAMPLE_COLS = ['t', 'r', 'g', 'b', 'coverage', 'saturated', 'finger'];
+  let samplesSent = 0, lastCamInfo = '';
   setInterval(() => {
     if (rawBatch.length) {
-      if (net.connected && !replaced) { net.send({ type: 'samples', data: rawBatch }); samplesSent += rawBatch.length; }
+      net.rec({ type: 'samples', player, room, cols: SAMPLE_COLS, off: Math.round(net.offset * 10) / 10, rtt: net.rtt, data: rawBatch });
+      samplesSent += rawBatch.length;
       rawBatch = [];
+    }
+    // which camera and settings: recorded whenever they change
+    if (stream) {
+      const info = JSON.stringify({ label: (stream.getVideoTracks()[0] || {}).label || '', native: !!nativeOn, screenLight: !!useScreenLight, torch, app: nativeOn ? nativeStatus : null });
+      if (info !== lastCamInfo) { lastCamInfo = info; net.rec({ type: 'camera', player, room, ...JSON.parse(info) }); }
     }
     const d = current();
     const moved = performance.timeOrigin + performance.now() - diag.movedAt < 1500; // the finger shifted just now
-    net.send({ type: 'status', finger, live, moved, bpm: finger && live ? d.bpm : null, quality: finger ? d.quality : 0, torch: useScreenLight ? 'screen' : torch });
+    net.rec({ type: 'status', player, room, finger, live, moved, bpm: finger && live ? d.bpm : null, quality: finger ? d.quality : 0, torch: useScreenLight ? 'screen' : torch, ch: channel, align: align.ok, hint: align.hint || undefined });
     if (room) emit('status', { finger, live, moved, bpm: finger && live ? d.bpm : null, quality: finger ? d.quality : 0 });
     // remember this lens/light once it has given a clear pulse
     if (finger && live && d.quality > 0.6 && track()) {
