@@ -18,7 +18,7 @@
 //     timing = where in the breath the heart rate peaks (atan2(b, a))
 //     follow = clamp(share / shareFull) * clamp((swing - 0.5) / (2.5 - 0.5))
 // and for the pair (each heart reacts to the breath with its own delay):
-//     agree  = 1 if the timings are within 55 degrees, fading to 0 at 120
+//     agree  = 1 if the timings are within maxLagMs (up to 55 degrees), fading to 0 at 120
 //              (half a breath apart = breathing in opposite halves = 0)
 //     breath = sqrt(followA * followB) * agree
 //   raw = (1 - wRate) * breath + wRate * rate      (wRate is 0 by default: no free points)
@@ -107,6 +107,12 @@
     agreeZeroDeg: 120,
   };
   DEFAULTS.mode = 'guide';
+
+  function lagOptions(params) {
+    if (!params.has('maxLag')) return {};
+    const ms = Number(params.get('maxLag')) * 1000;
+    return Number.isFinite(ms) && ms >= 0 ? { maxLagMs: ms } : {};
+  }
 
   const MIN_IBI = 333, MAX_IBI = 1500; // 180..40 bpm
 
@@ -305,9 +311,11 @@
     out.wobbleA = fa.wobble; out.wobbleB = fb.wobble;
     let d = fa.phase - fb.phase; d = Math.atan2(Math.sin(d), Math.cos(d));
     out.phaseDiffDeg = (Math.abs(d) * 180) / Math.PI;
-    out.agree = Math.max(0, Math.min(1, (o.agreeZeroDeg - out.phaseDiffDeg) / (o.agreeZeroDeg - o.agreeFullDeg)));
+    const period = 60000 / g.rate;
+    const fullCreditDeg = Math.max(0, Math.min(o.agreeFullDeg, 360 * o.maxLagMs / period));
+    out.agree = Math.max(0, Math.min(1, (o.agreeZeroDeg - out.phaseDiffDeg) / (o.agreeZeroDeg - fullCreditDeg)));
     out.C = Math.cos(d); // "are the waves together?" for the coaching (1 together, -1 opposite)
-    out.lagMs = (d / (2 * Math.PI)) * (60000 / g.rate);
+    out.lagMs = (d / (2 * Math.PI)) * period;
     out.breath = Math.sqrt(out.followA * out.followB) * out.agree;
     const wr = Math.max(0, Math.min(1, o.wRate));
     out.raw = (1 - wr) * out.breath + wr * out.rate;
@@ -580,7 +588,7 @@
     apart: 'Breathe with the circle together, slow and deep.',
   };
 
-  const api = { computeBond, guideFit, trendMove, rateFromBeats, phaseAt, plv, hrSeries, hrCoherence, breathFollow, BondMeter, LEVELS, levelOpts, explainDrop, DROP_TIPS, DEFAULTS };
+  const api = { computeBond, guideFit, trendMove, rateFromBeats, phaseAt, plv, hrSeries, hrCoherence, breathFollow, BondMeter, LEVELS, levelOpts, lagOptions, explainDrop, DROP_TIPS, DEFAULTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Bond = api;
 })(typeof window !== 'undefined' ? window : globalThis);

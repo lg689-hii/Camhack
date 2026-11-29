@@ -135,9 +135,9 @@
   // ---------------------------------------------------------------- practice partner (?solo=1)
   // A made-up heart: its rate rises on every in-breath and falls on every
   // out-breath. It breathes at its own pace at first and is slowly drawn onto
-  // the guide (about 20 s), lagging the breath by ~1 s like a real heart.
+  // the guide (about 20 s), with a typical 1.5 s breathing-to-pulse delay.
   if (solo) {
-    const base = 66 + Math.random() * 12, amp = 4.5, own = 4.2 + Math.random() * 1.5, lag = 1.1;
+    const base = 66 + Math.random() * 12, amp = 4.5, ownMs = 4200 + Math.random() * 1500, lagMs = 1500;
     let psi = Math.random(), next = null, follow = 0, lastT = null;
     setInterval(() => {
       const now = net.serverNow();
@@ -146,13 +146,14 @@
         const g = S.guide && S.guide.on ? S.guide : null;
         const dt = next - lastT; lastT = next;
         follow = g ? Math.min(1, follow + dt / 20000) : Math.max(0, follow - dt / 20000);
-        const period = g ? 60000 / g.rate : own * 1000;
-        let step = dt / (own * 1000) + (dt / period - dt / (own * 1000)) * follow;
-        if (g) { // nudge the phase onto the guide's (minus the heart's lag)
-          let d = (next - g.t0 - lag * 1000) / period - psi; d -= Math.round(d);
-          step += 0.25 * follow * d * dt / 1000;
+        const period = g ? 60000 / g.rate : ownMs;
+        psi += dt / ownMs + (dt / period - dt / ownMs) * follow;
+        if (g) {
+          // Scoring puts the resulting heart rate at the midpoint of the beat interval.
+          const target = (next + dt / 2 - g.t0 - lagMs) / period;
+          const drift = target - psi;
+          psi += 0.25 * follow * (drift - Math.round(drift)) * dt / 1000;
         }
-        psi += step;
         const hr = base - amp * Math.cos(2 * Math.PI * psi) + (Math.random() - 0.5) * 0.8;
         onBeat(them, next + (Math.random() - 0.5) * 24, hr);
         next += 60000 / hr;
@@ -164,12 +165,13 @@
   const levelParam = params.get('level');
   let level = LEVEL_NAMES.includes(levelParam) ? levelParam : LEVEL_NAMES.includes(store.get('level')) ? store.get('level') : 'normal';
   // scoring: 'guide' by default (see bond.js); ?mode=classic|trend for the older ways
-  const modeParam = ['classic', 'trend', 'guide'].includes(params.get('mode')) ? { mode: params.get('mode') } : {};
-  const meter = host ? new Bond.BondMeter({ ...Bond.levelOpts(level), ...modeParam }) : null;
+  const opts = { ...Bond.levelOpts(level), ...Bond.lagOptions(params) };
+  if (['classic', 'trend', 'guide'].includes(params.get('mode'))) opts.mode = params.get('mode');
+  const meter = host ? new Bond.BondMeter(opts) : null;
   if (meter) { meter.setLevel(level); S.level = level; }
   // dataMeter: the same scoring, but it doesn't stop when the round is won:
   // it keeps scoring every beat through the ending, for the recording.
-  const dataMeter = host ? new Bond.BondMeter({ ...Bond.levelOpts(level), ...modeParam }) : null;
+  const dataMeter = host ? new Bond.BondMeter(opts) : null;
   if (dataMeter) dataMeter.setLevel(level);
   let bothLiveSince = null, evalCycle = null, lastTogether = 0;
   let lastResult = { A: null, B: null };

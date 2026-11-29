@@ -142,7 +142,10 @@
   };
   // practice alone: the online session with a made-up partner (duo.js, ?solo=1)
   $('soloOpen').onclick = () => {
-    location.href = `phone?room=${newCode()}${newCode()}&p=A&solo=1`;
+    const query = new URLSearchParams({ room: newCode() + newCode(), p: 'A', solo: '1' });
+    const maxLag = new URLSearchParams(location.search).get('maxLag');
+    if (maxLag !== null) query.set('maxLag', maxLag);
+    location.href = 'phone?' + query;
   };
   if (window.Summary) $('welcomeHistory').textContent = Summary.History.brief();
   if (location.hash === '#online') showOnline(true);

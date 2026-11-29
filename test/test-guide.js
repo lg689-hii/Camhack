@@ -21,8 +21,8 @@ function person({ base, swing, follow, lagS = 1.5, pace = 14, phase = 0, seconds
   }
   return { beats, bad };
 }
-function play(A, B, { level = 'normal', guide = G, mode } = {}) {
-  const m = new Bond.BondMeter({ ...Bond.levelOpts(level), ...(mode ? { mode } : {}) });
+function play(A, B, { level = 'normal', guide = G, ...opts } = {}) {
+  const m = new Bond.BondMeter({ ...Bond.levelOpts(level), ...opts });
   m.setLevel(level); m.setGuide(guide);
   const ev = [...A.beats.map((t, i) => ['A', t, A.bad[i]]), ...B.beats.map((t, i) => ['B', t, B.bad[i]])].sort((x, y) => x[1] - y[1]);
   let tick = 0, wonAt = null;
@@ -83,5 +83,17 @@ check('?mode=classic still scores the classic way with the guide on', () => {
 check('bad beats are not stored', () => {
   const m = new Bond.BondMeter({}); m.beat('A', 1000); m.beat('A', 1800, true); m.beat('A', 2600);
   assert.deepStrictEqual(m.beats.A, [1000, 2600]);
+});
+check('guide scoring uses the configured delay tolerance', () => {
+  const A = person({ base: 68, swing: 6, follow: true, lagS: 0.9 });
+  const B = person({ base: 78, swing: 6, follow: true, lagS: 2.3 });
+  assert(play(A, B).wonAt !== null);
+  assert.strictEqual(play(A, B, Bond.lagOptions(new URLSearchParams('maxLag=0'))).wonAt, null);
+});
+check('guide delay tolerance cannot align opposite breaths', () => {
+  const A = person({ base: 68, swing: 6, follow: true, lagS: 1 });
+  const B = person({ base: 78, swing: 6, follow: true, lagS: 6 });
+  const opts = Bond.lagOptions(new URLSearchParams('maxLag=60'));
+  assert.strictEqual(play(A, B, opts).wonAt, null);
 });
 if (fails) { console.log(fails + ' failed'); process.exit(1); } else console.log('all passed');

@@ -36,12 +36,11 @@
   if (sim) document.body.classList.remove('welcoming'); // the demo goes straight to the session
 
   // ---- bond settings from the URL, so it can be tuned on the day without editing code
-  const opts = {};
+  const opts = Bond.lagOptions(params);
   for (const k of ['wRate', 'sigmaRate', 'sigma', 'wR', 'wP', 'cFull', 'minWobble', 'rate', 'on', 'off', 'fade', 'sigmaConv', 'wConv', 'wMove', 'moveFull']) {
     if (params.has(k)) opts[k] = Number(params.get(k));
   }
   if (params.has('window')) opts.windowMs = Number(params.get('window')) * 1000;
-  if (params.has('maxLag')) opts.maxLagMs = Number(params.get('maxLag')) * 1000;
   if (params.get('breath') === '0') opts.useBreath = false;
   // scoring (see bond.js): by default 'guide' (listen for the breathing guide's
   // rhythm; the old 'classic' way while the guide is off). ?mode=classic or

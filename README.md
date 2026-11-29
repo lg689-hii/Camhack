@@ -44,7 +44,7 @@ Leave it running and press Ctrl+C to stop. Recordings go to `recordings/`.
 
 **What the score measures:** with the breathing guide on (the normal case), whether each heart rate rises and falls with the guide's rhythm over the last ~20 s (two breaths), and whether the two hearts do it at the same point in the breath. Nothing is given for free: similar heart rates add nothing (`?wRate=0.1` brings back the old 10% bonus), the two hearts must peak within about 55° of a breath of each other for full credit, and the bond falls twice as fast as it rises, so drifting off shows straight away. A perfect match in the waves reaches sync at any gap in heart rate. See `public/bond.js` and `PLAN.md`.
 
-Under the hearts, a thin glowing cardiogram draws every real beat of both hearts as a heart-monitor trace (on one baseline, in each heart's colour), just for the look. Below it, **Your heart-rate waves** draws both heart rates over the last 20 s, each around its own pace and on its own scale, with the guide's in-breaths shaded. Two hearts at 60 and 80 bpm can still rise and fall together, and that is what the breath part of the bond scores. The score lets the two waves be offset by a little (each heart reacts to the breath with its own delay, often 1–2 s): up to `maxLag` (2 s), and never more than 15% of a breath, so opposite waves can't be lined up. `?maxLag=0` turns this off, and `npm run analyse -- file.jsonl --maxLag=0` compares a recording without it.
+Under the hearts, a thin glowing cardiogram draws every real beat of both hearts as a heart-monitor trace (on one baseline, in each heart's colour), just for the look. Below it, **Your heart-rate waves** draws both heart rates over the last 20 s, each around its own pace and on its own scale, with the guide's in-breaths shaded. Two hearts at 60 and 80 bpm can still rise and fall together, and that is what the breath part of the bond scores. In guide mode, the timing gets full credit up to `maxLag` (2 s by default) or 55° of a breath, whichever is smaller. Credit then fades to zero at 120°. In classic mode, the correlation looks for the best offset up to `maxLag` or 15% of a breath, whichever is smaller. `?maxLag=0` removes the delay allowance. The same setting works on the big screen, on the phone, and in `npm run analyse -- file.jsonl --maxLag=0`.
 
 ### No big screen? Connect online
 
@@ -62,7 +62,7 @@ How it works: the phones join a private room on the same server (`server.js` / `
 
 ### Practice alone
 
-**Practice alone** on the title page starts the online session with a made-up practice partner on your own phone. Its heart rate rises and falls with its breathing, and it starts following the breathing circle after about 20 seconds, so the bond only grows once *you* follow it too. Use it to learn the finger placement and the breathing before roping someone in. With `&fake=66` added to the address it plays by itself, as a demo.
+**Practice alone** on the title page starts the online session with a made-up practice partner on your own phone. Its heart rate rises and falls with its breathing, and it starts following the breathing circle after about 20 seconds. The practice partner's pulse responds about 1.5 s after each breath, and the score uses the same delay allowance as the big screen. Use it to learn the finger placement and the breathing before roping someone in. With `&fake=66` added to the address it plays by itself, as a demo.
 
 ### Before, during and after a session (phones)
 
