@@ -72,6 +72,95 @@
   let health = null, healthNotice = '';
   const freshRate = () => health && Date.now() - health.time < 12000 ? health.bpm : null;
   const supportsHealth = nativeApp && window.heartSyncNative.healthAvailable && !fakeBpm;
+  // ---- AirPods helper (iPhone app + AirPods Pro 3, setting "AirPods helper").
+  // The camera stays the sensor; the AirPods' heart rate (one number every few
+  // seconds, from an Apple Health workout) only helps it:
+  //   1. a camera beat whose interval is far from the AirPods' rate is marked
+  //      off (not scored), e.g. a missed or doubled beat
+  //   2. the number shown follows the AirPods if the camera reads half or
+  //      double for a while
+  //   3. if the camera loses the pulse (finger slipped), the heart keeps
+  //      beating at the AirPods' rate for up to 20 s (bridge beats, not scored)
+  //   4. every AirPods reading is recorded ('air'), next to the camera's data
+  const air = { on: store.get('airHelper') === true, id: null, bpm: null, time: 0, state: '', msg: '', wrongSince: null, nextBridge: 0 };
+  const AIR_FRESH_MS = 15000, BRIDGE_MAX_MS = 20000;
+  const airRate = () => (air.bpm && Date.now() - air.time < AIR_FRESH_MS ? air.bpm : null);
+  function airStart() {
+    if (!supportsHealth || !air.on || air.id || health) return;
+    air.id = crypto.randomUUID(); air.state = 'starting'; air.msg = '';
+    toApp({ cmd: 'healthStart', id: air.id });
+    renderAir();
+  }
+  function airStop() {
+    if (!air.id) return;
+    toApp({ cmd: 'healthStop', id: air.id });
+    air.id = null; air.state = ''; renderAir();
+  }
+  function airUpdate(data) {
+    if (data.state === 'ended') { air.id = null; air.state = ''; air.msg = data.message || ''; renderAir(); return; }
+    if (data.state === 'listening') air.state = 'listening';
+    if (data.state === 'sample') {
+      const age = Date.now() - data.time;
+      if (!Number.isFinite(data.time) || age < -1000 || age >= AIR_FRESH_MS || data.time <= air.time ||
+          !Number.isFinite(data.bpm) || data.bpm < 30 || data.bpm > 220) return;
+      air.time = data.time; air.bpm = data.bpm; air.state = 'reading';
+      net.rec({ type: 'air', player, room, match, bpm: Math.round(data.bpm * 10) / 10, t: Math.round(data.time + net.offset), tl: Math.round(data.time) });
+    }
+    renderAir();
+  }
+  function renderAir() {
+    const b = $('airToggle');
+    if (!b) return;
+    b.hidden = !supportsHealth;
+    for (const n of document.querySelectorAll('[data-air-note]')) n.hidden = !supportsHealth;
+    const r = airRate();
+    b.textContent = `AirPods helper: ${air.on ? 'on' : 'off'}` + (air.on && r ? ` · ${Math.round(r)} bpm` : air.on && air.id ? ' · waiting for AirPods' : '') + (air.msg && air.on && !air.id ? ` · ${air.msg}` : '');
+    b.setAttribute('aria-pressed', String(air.on));
+  }
+  if ($('airToggle')) {
+    $('airToggle').onclick = () => {
+      air.on = !air.on; store.set('airHelper', air.on);
+      if (air.on && stream) airStart(); else if (!air.on) airStop();
+      renderAir();
+    };
+    renderAir();
+  }
+  window.addEventListener('pagehide', () => airStop());
+  // 1. is this beat's interval believable, given the AirPods' rate?
+  // (breathing moves the rate by up to ~25%, so only clear misses count)
+  let lastSentBeatT = null;
+  function airOff(t) {
+    const r = airRate(), prev = lastSentBeatT;
+    lastSentBeatT = t;
+    if (!r || prev === null || t - prev > 3000) return false;
+    const ratio = 60000 / (t - prev) / r;
+    return ratio < 0.68 || ratio > 1.45;
+  }
+  // 2. the rate to show: the camera's, unless it has been far off the AirPods' for 4 s
+  function shownBpm(camBpm) {
+    const r = airRate();
+    if (!r || !camBpm) { air.wrongSince = null; return camBpm; }
+    const ratio = camBpm / r;
+    if (ratio > 0.8 && ratio < 1.25) { air.wrongSince = null; return camBpm; }
+    const now = Date.now();
+    if (air.wrongSince === null) air.wrongSince = now;
+    return now - air.wrongSince > 4000 ? r : camBpm;
+  }
+  function shownBpmNow(b) { return shownBpm(b); }
+  // 3. bridge beats while the camera has lost the pulse
+  setInterval(() => {
+    const r = airRate();
+    if (!r || !stream || replaced || health) return;
+    const now = performance.timeOrigin + performance.now();
+    const since = now - (diag.lastBeatAt || 0);
+    if (!diag.lastBeatAt || since < 2500 || since > BRIDGE_MAX_MS) { air.nextBridge = 0; return; }
+    if (now < air.nextBridge) return;
+    air.nextBridge = now + 60000 / r;
+    const beat = { t: now + net.offset, bpm: r, quality: 0, bridge: true, estimated: true, source: 'airpods' };
+    net.rec({ type: 'beat', player, room, match, ...beat });
+    emit('beat', beat);
+  }, 100);
+
   $('healthStart').hidden = !supportsHealth;
   if (supportsHealth) {
     $('start').textContent = 'Use camera';
@@ -81,6 +170,7 @@
     };
     $('healthConsent').addEventListener('close', () => {
       if ($('healthConsent').returnValue !== 'start' || health || stream || replaced) return;
+      airStop(); // one workout at a time: the Health-only reading replaces the helper
       if (room) ensureAudio();
       healthNotice = '';
       health = { id: crypto.randomUUID(), bpm: null, time: 0, timer: null, listening: false };
@@ -92,6 +182,7 @@
       render();
     });
     window.heartSyncNative.healthUpdate = (id, data) => {
+      if (air.id && id === air.id) return airUpdate(data); // the AirPods helper (below)
       if (!health || id !== health.id) return;
       if (data.state === 'ended') { endHealth(data.message); return; }
       if (data.state === 'listening') health.listening = true;
@@ -115,7 +206,7 @@
     const bpm = freshRate();
     if (!bpm || replaced) { if (health) health.timer = null; return; }
     const beat = { type: 'beat', t: net.serverNow(), bpm, quality: 1, estimated: true, source: 'healthkit' };
-    net.send(beat);
+    net.rec({ ...beat, player, room, match });
     emit('beat', beat);
     health.timer = setTimeout(healthBeat, 60000 / bpm);
   }
@@ -321,6 +412,7 @@
     $('camswitch').style.display = nativeStatus && nativeStatus.lenses && nativeStatus.lenses.length > 1 ? '' : 'none';
     toApp({ cmd: 'start', lens: nativeLens });
     nativeOn = true;
+    airStart(); // the AirPods helper, if it is switched on
     keepAwake();
     render();
   }
@@ -549,11 +641,14 @@
       // second, so this beat's timing can't be trusted. It is still sent and
       // drawn, but the bond score skips it.
       const moved = beat.t - diag.movedAt < 1000;
+      // AirPods helper: an interval far from the AirPods' rate isn't scored either
+      const offF = beat.filled ? airOff(beat.filled) : false, off = airOff(beat.t);
+      const bpm = shownBpm(beat.bpm), a = airRate() ? Math.round(airRate()) : undefined;
       // net.rec: sent now AND kept until the server confirms it is stored
-      if (beat.filled) net.rec({ type: 'beat', player, room, match, t: beat.filled + net.offset, bpm: beat.bpm, quality: beat.quality, filled: true, moved, ch: channel }); // repaired missed beat
-      net.rec({ type: 'beat', player, room, match, t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality, moved, ch: channel, tl: Math.round(beat.t * 10) / 10 });
-      if (beat.filled) emit('beat', { t: beat.filled + net.offset, bpm: beat.bpm, quality: beat.quality, filled: true, moved });
-      emit('beat', { t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality, moved });
+      if (beat.filled) net.rec({ type: 'beat', player, room, match, t: beat.filled + net.offset, bpm, camBpm: beat.bpm, quality: beat.quality, filled: true, moved: moved || offF, airOff: offF || undefined, air: a, ch: channel }); // repaired missed beat
+      net.rec({ type: 'beat', player, room, match, t: beat.t + net.offset, bpm, camBpm: beat.bpm, quality: beat.quality, moved: moved || off, airOff: off || undefined, air: a, ch: channel, tl: Math.round(beat.t * 10) / 10 });
+      if (beat.filled) emit('beat', { t: beat.filled + net.offset, bpm, quality: beat.quality, filled: true, moved: moved || offF });
+      emit('beat', { t: beat.t + net.offset, bpm, quality: beat.quality, moved: moved || off });
     }
     render();
   }
@@ -709,7 +804,7 @@
     }
     const d = current();
     const a = advise();
-    $('bpm').textContent = finger && d.bpm ? Math.round(d.bpm) : '--';
+    $('bpm').textContent = finger && d.bpm ? Math.round(shownBpmNow(d.bpm)) : '--';
     $('msg').textContent = a.msg || healthNotice;
     const html = a.tips.slice(0, 3).map((t) => `<li class="${t.kind}"><span class="ic" aria-hidden="true"></span><span>${t.text}</span></li>`).join('');
     if (html !== lastTipsHtml) { $('tips').innerHTML = html; lastTipsHtml = html; } // don't flicker
@@ -735,7 +830,7 @@
     if (health) {
       const bpm = freshRate();
       const status = { type: 'status', source: 'healthkit', estimated: true, finger: !!bpm, live: !!bpm, bpm, quality: bpm ? 1 : 0, moved: false };
-      net.send(status);
+      net.rec({ ...status, player, room, match });
       if (room) emit('status', status);
       render();
       return;
@@ -752,8 +847,8 @@
     }
     const d = current();
     const moved = performance.timeOrigin + performance.now() - diag.movedAt < 1500; // the finger shifted just now
-    net.rec({ type: 'status', player, room, match, finger, live, moved, bpm: finger && live ? d.bpm : null, quality: finger ? d.quality : 0, torch: useScreenLight ? 'screen' : torch, ch: channel, align: align.ok, hint: align.hint || undefined });
-    if (room) emit('status', { finger, live, moved, bpm: finger && live ? d.bpm : null, quality: finger ? d.quality : 0 });
+    net.rec({ type: 'status', player, room, match, air: airRate() ? Math.round(airRate() * 10) / 10 : null, airState: air.on ? air.state || 'off' : undefined, camBpm: finger && live ? d.bpm : null, finger, live, moved, bpm: finger && live ? shownBpmNow(d.bpm) : null, quality: finger ? d.quality : 0, torch: useScreenLight ? 'screen' : torch, ch: channel, align: align.ok, hint: align.hint || undefined });
+    if (room) emit('status', { finger, live, moved, bpm: finger && live ? shownBpmNow(d.bpm) : null, quality: finger ? d.quality : 0 });
     // remember this lens/light once it has given a clear pulse
     if (finger && live && d.quality > 0.6 && track()) {
       const label = track().label;

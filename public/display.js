@@ -167,11 +167,12 @@
     if (m.type === 'status') {
       p.health = m.source === 'healthkit';
       p.finger = m.finger; p.quality = m.quality; p.moved = !!m.moved; if (m.bpm) p.bpm = m.bpm;
+      p.air = m.air || null; // the AirPods helper's rate, if that phone has one
       render();
     }
     if (m.type === 'beat') {
       p.health = m.source === 'healthkit';
-      onBeat(m.player, m.t, m.bpm, m.quality, !!m.moved);
+      onBeat(m.player, m.t, m.bpm, m.quality, !!(m.moved || m.bridge)); // bridge = AirPods filling a gap: drawn, not scored
     }
   }
 
@@ -478,6 +479,7 @@
         : `similar rate ${f(L.rate)} (${f(L.fA)} vs ${f(L.fB)} bpm) × ${f(meter.opts.wRate)}   rhythm panel: R ${f(L.R)}, phase lock PLV ${f(L.PLV)}\n`) +
       (L.guideMode ? `guide fit: follow A ${f(L.followA)} (share ${f(L.shareA)}, swing ${f(L.swingA)} bpm)  B ${f(L.followB)} (share ${f(L.shareB)}, swing ${f(L.swingB)} bpm)  timing apart ${L.phaseDiffDeg != null ? L.phaseDiffDeg.toFixed(0) : '-'}°  agree ${f(L.agree)}\n` : '') +
       `together ${f(L.breath)} = heart-rate correlation C ${f(L.C)}   raw ${f(L.raw)}   shared ${((L.spanMs || 0) / 1000).toFixed(0)} s, wobble ${f(L.wobbleA)} / ${f(L.wobbleB)} bpm\n` +
+      `AirPods A ${P.A.air ? Math.round(P.A.air) : '-'} / B ${P.B.air ? Math.round(P.B.air) : '-'} bpm · ` +
       `clock rtt ${net.rtt ?? '-'} ms · guide ${guide.on ? guide.rate + '/min' : 'off'} · sound ${soundOn ? 'on' : 'off'}${sim ? ' · SIM' : ''}`;
 
     if (meter.won && !finale) startFinale();

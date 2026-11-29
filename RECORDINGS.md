@@ -9,9 +9,10 @@ future tuning.
 | From | Type | What |
 |---|---|---|
 | phone | `samples` | **every camera frame**, finger on or off: `cols` names the columns, `data` is the rows. Sent every 0.5 s. |
-| phone | `beat` | every beat the phone found: `t` (server ms), `tl` (phone ms), `bpm`, `quality`, `moved` (finger moved in the last second, not scored), `filled` (a repaired missed beat), `ch` (colour channel used) |
+| phone | `beat` | every beat the phone found: `t` (server ms), `tl` (phone ms), `bpm`, `quality`, `moved` (finger moved in the last second, not scored), `filled` (a repaired missed beat), `ch` (colour channel used); with the AirPods helper also `air` (its rate then), `camBpm` (the camera's own number when `bpm` was corrected), `airOff` (interval far from the AirPods' rate, not scored), `bridge` (a beat made at the AirPods' rate while the camera lost the pulse, not scored) |
 | phone | `status` | every 0.5 s: `finger`, `live`, `moved`, `bpm`, `quality`, `torch`, `ch`, `align` (the finger checklist passed), `hint` |
 | phone | `camera` | when the camera or its settings change: lens label, native app camera, torch, the app's exposure / ISO / shutter / fps |
+| phone | `air` | AirPods helper: each AirPods heart-rate reading, `bpm`, `t` (server ms), `tl` (phone ms) |
 | phone | `device` | once per page load: `dev` (the phone's id, kept across reloads), user agent, app or browser, screen, URL |
 | display / online host (A's phone) | `score` | every second: bond, in sync, hold, won, level, guide, and the scoring's workings (`followA/B`, `shareA/B`, `swingA/B`, `phaseDiffDeg`, `agree`, `breath`, `rate`, `C`, `raw`, ...) |
 | display / online host | `event` | `sync`, `unsync`, `finish` (with `ms`), `reset`, `level` |

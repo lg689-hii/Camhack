@@ -91,7 +91,7 @@
     if (host && !S.paused) dataMeter.beat(k, t, moved); // keeps going through the ending (recording)
     if (host && !S.finale && !S.paused) meter.beat(k, t, moved); // moved beats aren't scored
   }
-  window.addEventListener('hs:beat', (e) => onBeat(me, e.detail.t, e.detail.bpm, !!e.detail.moved));
+  window.addEventListener('hs:beat', (e) => onBeat(me, e.detail.t, e.detail.bpm, !!(e.detail.moved || e.detail.bridge)));
   window.addEventListener('hs:status', (e) => { Object.assign(P[me], { health: e.detail.source === 'healthkit', finger: e.detail.finger, moved: !!e.detail.moved, quality: e.detail.quality }); });
   window.addEventListener('hs:advice', (e) => { myAdvice = e.detail; });
   window.addEventListener('hs:net', () => render());
@@ -108,7 +108,7 @@
       if (host) sendSync(true);
     } else if (solo) {
       // practice alone: nothing comes from a partner
-    } else if (m.type === 'beat' && m.player === them) onBeat(them, m.t, m.bpm, !!m.moved);
+    } else if (m.type === 'beat' && m.player === them) onBeat(them, m.t, m.bpm, !!(m.moved || m.bridge));
     else if (m.type === 'status' && m.player === them) Object.assign(P[them], { health: m.source === 'healthkit', finger: !!m.finger, moved: !!m.moved, quality: m.quality, bpm: m.bpm || P[them].bpm });
     else if (m.type === 'sync' && !host) {
       const wasFinale = !!S.finale;

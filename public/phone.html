@@ -279,6 +279,8 @@
     <h3>Breathing cues</h3>
     <p class="small">The tone brightens as you breathe in and softens as you breathe out.</p>
     <button id="cueToneToggle" class="secondary" type="button" aria-pressed="false">Breathing tone: off</button>
+    <button id="airToggle" class="secondary" type="button" aria-pressed="false" hidden>AirPods helper: off</button>
+    <p class="air-note" style="font-size:.8em;opacity:.7;margin:.2em 0 .8em" data-air-note hidden>Wearing AirPods Pro 3? They check the camera's reading in the background (an Apple Health workout). The camera still reads your pulse.</p>
     <label class="cue-volume" for="cueVolume">Breathing volume <span id="cueVolumeValue"></span></label>
     <input id="cueVolume" type="range" min="0" max="100" step="1" value="55">
   </section>

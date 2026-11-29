@@ -102,7 +102,7 @@ const keyOf = (ws, m) => {
   const match = typeof m.match === 'string' ? cleanRoom(m.match) : ws.match || '';
   return match ? 'M:' + match : '';
 };
-const PHONE_REC = new Set(['beat', 'status', 'samples', 'camera', 'device', 'score', 'event']);
+const PHONE_REC = new Set(['beat', 'status', 'samples', 'camera', 'device', 'score', 'event', 'air']);
 const DISPLAY_REC = new Set(['score', 'event', 'device', 'run']);
 
 // recordings over http: list, JSON index, download

@@ -30,7 +30,7 @@ export default {
 // send it again otherwise (e.g. after a deploy restarts this object).
 const FLUSH_MS = 2000;
 const PIECE = 100000; // chars per stored value (the limit is 128 KiB)
-const PHONE_REC = new Set(['beat', 'status', 'samples', 'camera', 'device', 'score', 'event']);
+const PHONE_REC = new Set(['beat', 'status', 'samples', 'camera', 'device', 'score', 'event', 'air']);
 const DISPLAY_REC = new Set(['score', 'event', 'device', 'run']);
 const cleanRoom = (r) => (typeof r === 'string' && /^[A-Z0-9]{4,8}$/.test(r) ? r : '');
 const matchKey = (match) => (match ? 'M:' + match : ''); // which recording a big-screen match goes to
