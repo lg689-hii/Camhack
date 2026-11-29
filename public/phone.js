@@ -219,6 +219,7 @@
     const { id, timer } = health;
     health = null;
     clearTimeout(timer);
+    hideScreenSync();
     toApp({ cmd: 'healthStop', id });
     healthNotice = message;
     document.body.classList.remove('health-reading', 'running');
@@ -283,6 +284,31 @@
   }
   let wasSynced = false;
   let lastFinaleId = null, historyLine = '';
+  const screenSync = $('screenSync');
+  let screenSyncTimer = 0;
+
+  function hideScreenSync() {
+    if (!screenSyncTimer) return;
+    clearTimeout(screenSyncTimer);
+    screenSyncTimer = 0;
+    screenSync.hidden = true;
+    $('screenSyncStatus').textContent = '';
+  }
+  function playScreenSync(label) {
+    if (!screenSync || document.hidden) return;
+    if (!screenSync.hidden) {
+      hideScreenSync();
+      void screenSync.offsetWidth; // restart the merge if the round finishes during the first animation
+    }
+    $('screenSyncLabel').textContent = label;
+    $('screenSyncStatus').textContent = label;
+    screenSync.hidden = false;
+    screenSyncTimer = setTimeout(hideScreenSync, 2800);
+  }
+  if (!room) {
+    document.addEventListener('visibilitychange', () => { if (document.hidden) hideScreenSync(); });
+    window.addEventListener('pagehide', hideScreenSync);
+  }
 
   // what the online session (duo.js) needs from this page
   window.HS = {
@@ -299,7 +325,7 @@
   };
 
   const hello = () => (room ? { type: 'hello', role: 'phone', player, room, key: deviceKey, join: joining || undefined } : { type: 'hello', role: 'phone', player, match, dev: deviceKey });
-  const net = Net(hello, onMessage, (up) => { if (!up) { coach = null; updateScreenAudio(); } render(); emit('net', { up }); });
+  const net = Net(hello, onMessage, (up) => { if (!up) { coach = null; updateScreenAudio(); hideScreenSync(); } render(); emit('net', { up }); });
   window.HS.net = net;
   net.rec({ type: 'device', page: 'phone', dev: deviceKey, player, room, match, ua: navigator.userAgent, app: !!nativeApp, screen: [screen.width, screen.height, devicePixelRatio], url: location.search });
   window.HS.rehello = () => net.send(hello());
@@ -316,18 +342,25 @@
       return; // everything else in an online session is handled by duo.js
     }
     if (m.type === 'guide') guide = m;
-    if (m.type === 'coach') { coach = m; coachAt = performance.now(); updateScreenAudio(); renderCoach(); }
     if (m.type === 'sessionCue' && !replaced && performance.now() - coachAt < 5000) screenMix?.play(m.cue);
-    if (m.type === 'replaced') { replaced = true; render(); }
+    if (m.type === 'replaced') { replaced = true; hideScreenSync(); render(); }
     if (m.type === 'coach') {
+      coach = m;
+      coachAt = performance.now();
+      updateScreenAudio();
+      const enteredSync = m.flooded && !wasSynced;
       wasSynced = !!m.flooded;
+      const newFinale = m.finale && m.finale.id !== lastFinaleId;
       // the round was won: keep it in this phone's history (once per round)
-      if (m.finale && m.finale.id !== lastFinaleId && window.Summary) {
+      if (newFinale) {
         lastFinaleId = m.finale.id;
-        Summary.History.add({ ms: m.finale.ms, won: true, mode: 'screen', level: m.level || 'normal' });
-        historyLine = Summary.History.line();
+        if (window.Summary) {
+          Summary.History.add({ ms: m.finale.ms, won: true, mode: 'screen', level: m.level || 'normal' });
+          historyLine = Summary.History.line();
+        }
       }
       if (!m.finale) historyLine = '';
+      if (renderCoach() && wasSynced && (enteredSync || newFinale)) playScreenSync(newFinale ? 'Round complete' : 'In sync');
     }
   }
 
@@ -893,15 +926,18 @@
     const el = $('coach');
     const mine = coach && coach[player];
     const fresh = coach && performance.now() - coachAt < 5000;
-    el.classList.toggle('on', !!(mine && fresh && (stream || health) && !replaced));
-    if (!mine) return;
-    el.classList.toggle('sync', !!coach.flooded);
+    const active = !!(mine && fresh && (stream || health) && !replaced);
+    el.classList.toggle('on', active);
+    el.classList.toggle('sync', active && !!coach.flooded);
+    if (!active || !coach.flooded) hideScreenSync();
+    if (!mine) return false;
     $('coachbond').textContent = coach.bond + '%';
     $('coachfill').style.width = coach.bond + '%';
     $('coachtext').textContent = mine.text || '';
     $('coachhist').textContent = historyLine;
     const b = Array.isArray(mine.breaths) ? mine.breaths : [];
     $('coachdots').innerHTML = b.length ? '<span>Your breaths</span>' + b.map((g) => `<i class="${g ? 'good' : ''}"></i>`).join('') : '';
+    return active;
   }
   if (!room) setInterval(renderCoach, 1000);
 

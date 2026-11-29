@@ -168,6 +168,15 @@
   <canvas id="grab" width="40" height="30"></canvas>
 </main>
 
+<div id="screenSync" hidden aria-hidden="true">
+  <div class="screen-sync-hearts">
+    <img class="heart-art" src="heart-dots.webp" alt="">
+    <img class="heart-art screen-sync-partner" src="heart-dots.webp" alt="">
+  </div>
+  <span id="screenSyncLabel"></span>
+</div>
+<p id="screenSyncStatus" class="sr-only" role="status"></p>
+
 <div class="actionbar"><button id="start" class="big" type="button">Start reading</button><button id="healthStart" type="button" class="secondary" hidden>Use AirPods</button></div>
 <dialog id="healthConsent" class="sheet" aria-labelledby="healthTitle">
   <h2 id="healthTitle">Use AirPods Pro 3</h2>
