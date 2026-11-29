@@ -2,7 +2,7 @@
 // Feeds synthetic fingertip signals into the beat detector and synthetic
 // beat trains into the bond maths, and checks the answers.
 const { PPGDetector } = require('../public/ppg.js');
-const { computeBond, hrCoherence, breathFollow, BondMeter } = require('../public/bond.js');
+const { computeBond, hrCoherence, breathFollow, BondMeter, levelOpts } = require('../public/bond.js');
 
 let failures = 0;
 function check(name, ok, detail) {
@@ -144,10 +144,11 @@ const seedBefore = seed;
 {
   // steady hearts at the same rate: no breathing to match, so nothing counts
   // (the similar-rate bonus is off by default); with ?wRate=0.1 it gives 10%
+  // (useLock off: two metronomes in step would count as one heart, see the lock tests)
   const A = train(70, 45), B = train(70, 45, 200);
-  const r = computeBond(A, B, { mode: 'classic' });
+  const r = computeBond(A, B, { mode: 'classic', useLock: false });
   check('classic: same rate, no breathing: no free points', r.raw === 0, `raw=${r.raw.toFixed(3)} rate=${r.rate.toFixed(2)} PLV=${r.PLV?.toFixed(2)}`);
-  const r1 = computeBond(A, B, { mode: 'classic', wRate: 0.1 });
+  const r1 = computeBond(A, B, { mode: 'classic', wRate: 0.1, useLock: false });
   check('classic: wRate=0.1 gives only the small rate bonus', r1.raw <= 0.1 + 1e-9 && r1.raw > 0.09, `raw=${r1.raw.toFixed(3)}`);
 }
 {
@@ -341,10 +342,43 @@ const ramp = (from, to, t0, t1) => (t) => from + (to - from) * Math.min(1, Math.
   for (let k = 0; k < 40; k++) {
     const bA = 65 + rand() * 10, bB = bA + (rand() - 0.5) * 4;
     const pA = 3.5 + rand() * 2; let pB; do { pB = 3.5 + rand() * 2; } while (Math.abs(pA - pB) < 0.4);
-    const { peak, m } = runMeter(breathing2(() => bA, 2 + rand() * 3, pA, rand() * 6.28, 90), breathing2(() => bB, 2 + rand() * 3, pB, rand() * 6.28, 90));
+    // useLock off: these synthetic hearts never wander, so at nearly the same rate they
+    // sit in step like one heart (real strangers don't: see the lock tests below)
+    const { peak, m } = runMeter(breathing2(() => bA, 2 + rand() * 3, pA, rand() * 6.28, 90), breathing2(() => bB, 2 + rand() * 3, pB, rand() * 6.28, 90), { useLock: false });
     worst = Math.max(worst, peak); if (m.flooded || peak >= 0.9) floods++;
   }
   check('trend: 40 strangers with close resting rates: at most 2 flood by luck', floods <= 2, `${floods} flooded, worst peak ${worst.toFixed(2)}`);
+}
+// ---- one heart on both phones (same person, a finger on each) ----
+{
+  // a real heart: its rate wanders (and wobbles a little with breathing that doesn't follow any guide)
+  const wander = (base, seconds, phase0 = 0) => {
+    const out = []; let t = 0, d = 0, ph = phase0;
+    while (t < seconds * 1000) { out.push(t); d = 0.97 * d + (rand() - 0.5) * 1.5; const ibi = 60000 / (base + d + 1.5 * Math.sin(ph)); ph += 2 * Math.PI * ibi / 4000; t += ibi; }
+    return out;
+  };
+  const GUIDE = { guide: { on: true, rate: 6, t0: 0 } };
+  const meterRun = (A, B, opts) => {
+    const m = new BondMeter({ ...opts, ...levelOpts('normal') }); m.setGuide(GUIDE.guide);
+    const all = [...A.map((t) => ['A', t]), ...B.map((t) => ['B', t])].sort((x, y) => x[1] - y[1]);
+    let floodedAt = null;
+    for (const [who, t] of all) { m.beat(who, t); if (m.flooded && floodedAt === null) floodedAt = t; }
+    return { m, floodedAt };
+  };
+  const heart = wander(72, 120);
+  const A = heart.map((t) => t + (rand() - 0.5) * 50), B = heart.map((t) => t + 180 + (rand() - 0.5) * 50); // 180 ms apart, ±25 ms each
+  const r = computeBond(A, B, GUIDE);
+  check('lock: the same heart on both phones scores as in sync (no breathing needed)', r.raw > 0.95 && r.locked, `raw=${r.raw.toFixed(2)} lockR=${r.lockR?.toFixed(3)} breath=${r.breath?.toFixed(2)}`);
+  const { floodedAt } = meterRun(A, B, {});
+  check('lock: ...and the meter reaches In sync', floodedAt !== null && floodedAt < 90000, floodedAt ? `at ${(floodedAt / 1000).toFixed(0)} s` : 'never');
+  const r0 = computeBond(A, B, { ...GUIDE, useLock: false });
+  check('lock: useLock=false turns it off', !(r0.raw > 0.5), `raw=${r0.raw?.toFixed(2)}`);
+  let floods = 0;
+  for (let k = 0; k < 40; k++) {
+    const bA = 64 + rand() * 12, bB = bA + (rand() - 0.5) * 2; // strangers within 1 bpm
+    if (meterRun(wander(bA, 120, rand() * 6.28), wander(bB, 120, rand() * 6.28), {}).floodedAt !== null) floods++;
+  }
+  check('lock: 40 stranger pairs at near-identical rates: at most 1 locks by luck', floods <= 1, `${floods} flooded`);
 }
 
 // ---- per-breath feedback (the green dots) ----

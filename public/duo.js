@@ -170,6 +170,7 @@
   let level = LEVEL_NAMES.includes(levelParam) ? levelParam : LEVEL_NAMES.includes(store.get('level')) ? store.get('level') : 'normal';
   // scoring: 'guide' by default (see bond.js); ?mode=classic|trend for the older ways
   const opts = { ...Bond.levelOpts(level), ...Bond.lagOptions(params) };
+  if (params.get('lock') === '0') opts.useLock = false; // see bond.js beatLock
   if (['classic', 'trend', 'guide'].includes(params.get('mode'))) opts.mode = params.get('mode');
   const meter = host ? new Bond.BondMeter(opts) : null;
   if (meter) { meter.setLevel(level); S.level = level; }
@@ -359,7 +360,8 @@
           const r = Bond.explainDrop(pp, L, meter.opts.minWobble, youThem(k)) || why;
           const mine = r.who === k || r.who === null;
           out[k] = { main: r.text, sub: mine ? Bond.DROP_TIPS[r.key] : 'Keep breathing with the circle: they\'ll catch up.', why: true };
-        } else if (flat(k)) out[k] = { main: 'Breathe a little slower and deeper', sub: "We can't feel your breath in your heartbeat yet." };
+        } else if (L.locked && L.lock > 0.5) out[k] = { main: 'Your hearts are beating as one ❤', sub: 'Stay still and keep breathing.' };
+        else if (flat(k)) out[k] = { main: 'Breathe a little slower and deeper', sub: "We can't feel your breath in your heartbeat yet." };
         else if (flat(o)) out[k] = { main: 'Lovely. Your partner needs slower, deeper breaths', sub: 'Keep the circle\'s pace, you\'re helping them.' };
         else if (lastTogether >= 2) out[k] = { main: 'Together! Keep going, the bond is growing', sub: '' };
         else if (lastResult[k] && lastResult[o]) out[k] = { main: 'Both hearts followed that breath ✓', sub: '' };
@@ -396,7 +398,7 @@
     const sm = S.finale ? dataMeter : meter; // keeps scoring during the ending
     const L = sm.last || {}, r = (x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x ?? null);
     const pick = {};
-    for (const k of ['mode', 'guideMode', 'raw', 'breath', 'rate', 'C', 'fA', 'fB', 'spanMs', 'followA', 'followB', 'shareA', 'shareB', 'swingA', 'swingB', 'phaseDiffDeg', 'agree', 'wobbleA', 'wobbleB', 'lagMs'])
+    for (const k of ['mode', 'guideMode', 'raw', 'breath', 'rate', 'C', 'fA', 'fB', 'spanMs', 'followA', 'followB', 'shareA', 'shareB', 'swingA', 'swingB', 'phaseDiffDeg', 'agree', 'wobbleA', 'wobbleB', 'lagMs', 'lock', 'lockR', 'lockJitter'])
       if (L[k] !== undefined) pick[k] = r(L[k]);
     net.rec({ type: 'score', room: HS.room, solo: !!solo, level: S.level, bond: r(sm.bond), flooded: sm.flooded, held: Math.round(sm.held || 0), won: !!meter.won, ending: !!S.finale,
       finale: !!S.finale, paused: !!S.paused, startedAt: S.startedAt, live: { A: live('A'), B: live('B') }, guide: S.guide && S.guide.on ? S.guide : null, ...pick });

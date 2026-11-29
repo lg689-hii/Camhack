@@ -42,6 +42,7 @@
   }
   if (params.has('window')) opts.windowMs = Number(params.get('window')) * 1000;
   if (params.get('breath') === '0') opts.useBreath = false;
+  if (params.get('lock') === '0') opts.useLock = false; // don't count one heart on both phones as in sync
   // scoring (see bond.js): by default 'guide' (listen for the breathing guide's
   // rhythm; the old 'classic' way while the guide is off). ?mode=classic or
   // ?mode=trend switches to an older way for the whole session.
@@ -149,7 +150,7 @@
     const sm = scoreMeter(); // keeps scoring during the ending
     const L = sm.last || {}, r = (x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x ?? null);
     const pick = {};
-    for (const k of ['mode', 'guideMode', 'raw', 'breath', 'rate', 'C', 'R', 'PLV', 'tempo', 'fA', 'fB', 'spanMs', 'followA', 'followB', 'shareA', 'shareB', 'swingA', 'swingB', 'phaseDiffDeg', 'agree', 'wobbleA', 'wobbleB', 'lagMs'])
+    for (const k of ['mode', 'guideMode', 'raw', 'breath', 'rate', 'C', 'R', 'PLV', 'tempo', 'fA', 'fB', 'spanMs', 'followA', 'followB', 'shareA', 'shareB', 'swingA', 'swingB', 'phaseDiffDeg', 'agree', 'wobbleA', 'wobbleB', 'lagMs', 'lock', 'lockR', 'lockJitter'])
       if (L[k] !== undefined) pick[k] = r(L[k]);
     net.rec({ type: 'score', round, level, bond: r(sm.bond), flooded: sm.flooded, held: Math.round(sm.held || 0), won: !!meter.won,
       finale: !!finale, live: { A: live('A'), B: live('B') }, guide: guide.on ? { rate: guide.rate, t0: guide.t0 } : null, ...pick });
@@ -361,6 +362,13 @@
         }
         return { stage, main, sub, per, pct, why: true };
       }
+      if (L.locked && L.lock > 0.5) {
+        // the same pulse on both phones (bond.js beatLock): nothing to fix
+        main = 'Your hearts are beating as one ❤';
+        sub = 'Stay still and keep breathing.';
+        per.A = per.B = 'Your hearts are beating as one ❤ Stay still.';
+        return { stage, main, sub, per, pct };
+      }
       if (flat.length) {
         main = flat.length === 2 ? 'Breathe a little slower and deeper, both of you' : `Player ${flat[0]}: breathe a little slower and deeper`;
         sub = 'We can\'t feel the breath in your heartbeat yet.';
@@ -479,6 +487,7 @@
         ? `coming together ${f(L.tempo)}: averages ${f(L.avgA)} vs ${f(L.avgB)} bpm (gap ${f(L.gap)}, start gap ${f(meter.gap0)}, progress ${f(L.progress)})   moving together ${f(L.breath)}: r ${f(L.C)} at ${L.lagMs ?? '-'} ms lag, size match ${f(L.amp)}\n`
         : `similar rate ${f(L.rate)} (${f(L.fA)} vs ${f(L.fB)} bpm) × ${f(meter.opts.wRate)}   rhythm panel: R ${f(L.R)}, phase lock PLV ${f(L.PLV)}\n`) +
       (L.guideMode ? `guide fit: follow A ${f(L.followA)} (share ${f(L.shareA)}, swing ${f(L.swingA)} bpm)  B ${f(L.followB)} (share ${f(L.shareB)}, swing ${f(L.swingB)} bpm)  timing apart ${L.phaseDiffDeg != null ? L.phaseDiffDeg.toFixed(0) : '-'}°  agree ${f(L.agree)}\n` : '') +
+      `beat lock ${f(L.lock)} (phase R ${L.lockR != null ? L.lockR.toFixed(3) : '-'}, jitter ${f(L.lockJitter)})${L.locked ? '  ← scoring as one heart' : ''}\n` +
       `together ${f(L.breath)} = heart-rate correlation C ${f(L.C)}   raw ${f(L.raw)}   shared ${((L.spanMs || 0) / 1000).toFixed(0)} s, wobble ${f(L.wobbleA)} / ${f(L.wobbleB)} bpm\n` +
       `AirPods A ${P.A.air ? Math.round(P.A.air) : '-'} / B ${P.B.air ? Math.round(P.B.air) : '-'} bpm · ` +
       `clock rtt ${net.rtt ?? '-'} ms · guide ${guide.on ? guide.rate + '/min' : 'off'} · sound ${soundOn ? 'on' : 'off'}${sim ? ' · SIM' : ''}`;

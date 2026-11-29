@@ -22,6 +22,10 @@
 //              (half a breath apart = breathing in opposite halves = 0)
 //     breath = sqrt(followA * followB) * agree
 //   raw = (1 - wRate) * breath + wRate * rate      (wRate is 0 by default: no free points)
+//
+// In EVERY mode: if the two hearts genuinely beat as one (B's beats land at
+// the same point of A's beat, within ~40 ms, for ~30 beats in a row, e.g. one
+// person with a finger on each phone), raw = max(raw, lock). See beatLock.
 // Someone not breathing with the guide has little wobble AT the guide's rate,
 // so strangers ignoring it don't sync by luck. With the guide off, the score
 // falls back to 'classic' below.
@@ -105,6 +109,16 @@
     // apart counts as together, fading to nothing at agreeZeroDeg
     agreeFullDeg: 55,
     agreeZeroDeg: 120,
+    // ---- every mode: hearts that genuinely beat as one (e.g. the same person
+    // with a finger on each phone) are in sync, whatever the breathing does ----
+    useLock: true,
+    lockBeats: 30,   // look at this many recent beats of B (~25 s)
+    lockMinBeats: 22, // ...and need at least this many of them inside an A beat interval
+    lockFull: 0.96,  // beat-phase lock (resultant length) that counts as one heart (~40 ms spread at 70 bpm)...
+    lockZero: 0.88,  // ...and this or less counts as none (~70 ms spread)
+    lockDriftZero: 0.4, // gap's von Neumann ratio at or below this = drifting (two hearts)...
+    lockDriftFull: 0.7, // ...and from this up = beat-to-beat jitter round a constant delay (one heart)
+    lockMaxGap: 3,   // bpm: average rates further apart than this can't be one heart
   };
   DEFAULTS.mode = 'guide';
 
@@ -390,8 +404,59 @@
     return out;
   }
 
+  // Do the two hearts beat AS ONE? For each of B's last lockBeats beats, where
+  // in A's beat interval does it land (0..2pi)? Two separate people drift
+  // through every phase (even at 1 bpm apart, 30 beats sweep 150 degrees,
+  // and their heart rates wander differently), so a tight cluster over ~30 beats only happens when it is the same pulse, give or take a
+  // constant delay (network, camera, the other hand). Returns {lock 0..1, R, n}.
+  function beatLock(beatsA, beatsB, o, fA, fB) {
+    if (Math.abs(fA - fB) > o.lockMaxGap) return { lock: 0, R: null, n: 0 };
+    // where each B beat lands inside A's beat interval; null if that interval
+    // isn't a clean single beat (a missed or doubled A beat)
+    const recentB = beatsB.slice(-o.lockBeats);
+    const from = Math.max(0, beatsA.findIndex((t) => t >= recentB[0] - 3 * MAX_IBI));
+    const A = beatsA.slice(from), ibi = A.slice(1).map((t, i) => t - A[i]);
+    const ph = [];
+    let j = 0;
+    for (const t of recentB) {
+      while (j < A.length - 2 && A[j + 1] <= t) j++;
+      const d = ibi[j];
+      if (!(t >= A[j] && t < A[j + 1]) || d < MIN_IBI || d > MAX_IBI) { ph.push(null); continue; }
+      const med = median(ibi.slice(Math.max(0, j - 3), j + 4));
+      ph.push(Math.abs(d - med) > 0.25 * med ? null : (2 * Math.PI * (t - A[j])) / d);
+    }
+    const ok = ph.filter((p) => p !== null), n = ok.length;
+    if (n < o.lockMinBeats) return { lock: 0, R: null, n };
+    const re = ok.reduce((s, p) => s + Math.cos(p), 0) / n, im = ok.reduce((s, p) => s + Math.sin(p), 0) / n;
+    const R = Math.hypot(re, im), mean = Math.atan2(im, re);
+    // One heart: the gap between the phones is a constant delay plus jitter,
+    // so it jumps about from beat to beat. Two hearts that happen to sit close
+    // drift: their gap wanders slowly. Von Neumann ratio of the gaps:
+    // (mean squared step) / (2 * variance) is ~1 for jitter, well below for drift.
+    const dev = ph.map((p) => (p === null ? null : Math.atan2(Math.sin(p - mean), Math.cos(p - mean))));
+    let ss = 0, m = 0, step = 0, steps = 0;
+    for (const d of dev) if (d !== null) { m += d / n; }
+    for (const d of dev) if (d !== null) ss += (d - m) * (d - m);
+    for (let i = 1; i < dev.length; i++) if (dev[i] !== null && dev[i - 1] !== null) { step += (dev[i] - dev[i - 1]) ** 2; steps++; }
+    const jitter = steps >= n / 2 && ss > 0 ? (step / steps) / (2 * ss / n) : 0;
+    const tight = Math.max(0, Math.min(1, (R - o.lockZero) / (o.lockFull - o.lockZero)));
+    const white = Math.max(0, Math.min(1, (jitter - o.lockDriftZero) / (o.lockDriftFull - o.lockDriftZero)));
+    // a cluster so tight it can't have drifted far either way counts in full
+    return { lock: R >= 0.995 ? tight : tight * white, R, n, jitter };
+  }
+
   function computeBond(beatsA, beatsB, opts = {}) {
     const o = { ...DEFAULTS, ...opts };
+    const out = computeBondInner(beatsA, beatsB, o);
+    if (!o.useLock || out.fA === null || out.fB === null) return out;
+    const L = beatLock(beatsA, beatsB, o, out.fA, out.fB);
+    out.lock = L.lock; out.lockR = L.R; out.lockJitter = L.jitter ?? null;
+    // the same heartbeat on both phones is in sync, breathing or not
+    if (L.lock > 0 && (out.raw === null || L.lock > out.raw)) { out.raw = L.lock; out.locked = true; }
+    return out;
+  }
+
+  function computeBondInner(beatsA, beatsB, o) {
     const fA = rateFromBeats(beatsA), fB = rateFromBeats(beatsB);
     const out = { raw: null, R: null, PLV: null, C: null, tempo: null, breath: null, fA, fB, spanMs: 0, wobbleA: null, wobbleB: null };
     if (fA === null || fB === null) return out;
@@ -531,7 +596,7 @@
       // trend mode: the starting gap is the first one measured on a full window
       if (this.gap0 === null && r.gap !== undefined && (r.spanMs || 0) >= this.opts.convWindowMs * 0.75) this.gap0 = r.gap;
       // after a pause: hold the bond where it was until the breath score is back
-      if (this.frozen && r.breath !== null) this.frozen = false;
+      if (this.frozen && (r.breath !== null || r.locked)) this.frozen = false;
       if (r.raw !== null) {
         this.last = r;
         // rises gradually, falls twice as fast: a slip shows straight away
@@ -588,7 +653,7 @@
     apart: 'Breathe with the circle together, slow and deep.',
   };
 
-  const api = { computeBond, guideFit, trendMove, rateFromBeats, phaseAt, plv, hrSeries, hrCoherence, breathFollow, BondMeter, LEVELS, levelOpts, lagOptions, explainDrop, DROP_TIPS, DEFAULTS };
+  const api = { computeBond, beatLock, guideFit, trendMove, rateFromBeats, phaseAt, plv, hrSeries, hrCoherence, breathFollow, BondMeter, LEVELS, levelOpts, lagOptions, explainDrop, DROP_TIPS, DEFAULTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Bond = api;
 })(typeof window !== 'undefined' ? window : globalThis);
