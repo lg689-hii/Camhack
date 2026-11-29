@@ -365,6 +365,7 @@
       }
       if (!m.finale) historyLine = '';
       showLeaderboard(m);
+      renderRoundDone(m, newFinale);
       if (renderCoach() && wasSynced && (enteredSync || newFinale)) {
         if (newFinale) playScreenSync('Synced!', (m[player] && m[player].text) || 'Your hearts beat as one');
         else playScreenSync('In sync', 'Your hearts are beating together. Hold it');
@@ -382,6 +383,42 @@
     Leaderboard.card(el, { id, ms: m.finale.ms, level: m.level || 'normal', mode: 'screen' });
     el.hidden = false;
   }
+
+  // the round is won: after the sync animation the phone shows the result, the
+  // leaderboard and "Start a new round" (asks the big screen, which resets for
+  // both phones). It goes away when the big screen starts the next round.
+  let roundDoneTimer = 0, roundDoneId = null;
+  function renderRoundDone(m, isNew) {
+    const el = $('roundDone');
+    if (!el) return;
+    if (!m.finale || replaced || !(stream || health)) {
+      clearTimeout(roundDoneTimer); roundDoneTimer = 0; roundDoneId = null;
+      el.classList.remove('on'); el.hidden = true;
+      return;
+    }
+    if (roundDoneId === m.finale.id) return; // already shown (or on its way)
+    roundDoneId = m.finale.id;
+    $('roundDoneTime').textContent = (m[player] && m[player].text) || 'Your hearts beat as one';
+    $('roundDoneHistory').textContent = historyLine;
+    const btn = $('newRound');
+    btn.disabled = false; btn.textContent = 'Start a new round';
+    clearTimeout(roundDoneTimer);
+    // let the merge animation play first (it lasts 4.6 s)
+    roundDoneTimer = setTimeout(() => {
+      roundDoneTimer = 0;
+      if (roundDoneId !== m.finale.id) return;
+      hideScreenSync();
+      el.hidden = false; el.scrollTop = 0;
+      requestAnimationFrame(() => el.classList.add('on'));
+    }, isNew && !document.hidden ? 4400 : 0);
+  }
+  $('newRound').onclick = () => {
+    const btn = $('newRound');
+    btn.disabled = true; btn.textContent = 'Starting…';
+    net.send({ type: 'newRound' });
+    // nothing came back (big screen gone?): let them try again
+    setTimeout(() => { if (!$('roundDone').hidden) { btn.disabled = false; btn.textContent = 'Start a new round'; } }, 4000);
+  };
 
   function setPlayer(p) {
     player = p;

@@ -161,6 +161,8 @@
       render(); return;
     }
     if (m.type === 'guide') { if (m.t0 !== guide.t0 || m.on !== guide.on) evalCycle = null; guide = m; meter.setGuide(m); dataMeter.setGuide(m); return; }
+    // a phone tapped "Start a new round": only once this round is won, so a stray tap can't wipe a round in play
+    if (m.type === 'newRound') { if (finale && !sim) { newRound(); flash(`round ${round}: started from phone ${m.player}`); } return; }
     const p = P[m.player];
     if (!p || sim) return;
     if (m.type === 'status') {
@@ -576,7 +578,8 @@
     setTimeout(() => { b.textContent = old; }, 1800);
   });
   $('finaleCard').addEventListener('click', (e) => e.stopPropagation());
-  document.getElementById('finale').addEventListener('click', () => { round++; net.send({ type: 'mark', label: `round ${round}` }); resetRound(); render(); });
+  function newRound() { round++; net.send({ type: 'mark', label: `round ${round}` }); resetRound(); render(); }
+  document.getElementById('finale').addEventListener('click', newRound);
 
   function esc(t) { return String(t).replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch])); }
   let msTimer = null;

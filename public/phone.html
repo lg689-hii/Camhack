@@ -170,8 +170,6 @@
     <div id="coachhist"></div>
     <div id="coachdots"></div>
   </div>
-  <!-- after a won round: name it for the leaderboard (optional, leaderboard.js) -->
-  <section id="lbCard" class="lb-card" hidden aria-label="Leaderboard"></section>
   <div id="wavecard"><canvas id="wave" width="480" height="70" aria-label="Your live pulse wave"></canvas></div>
   <div class="camopts">
     <button id="screenlight" class="quiet" type="button">No torch? Use front camera + screen light</button>
@@ -191,6 +189,16 @@
   <small id="screenSyncSub"></small>
 </div>
 <p id="screenSyncStatus" class="sr-only" role="status"></p>
+<!-- big screen: the round is won. Its own screen on the phone (not back to the old round), with the leaderboard and a new round -->
+<div id="roundDone" hidden role="dialog" aria-labelledby="roundDoneTitle">
+  <div class="rd-heart" aria-hidden="true"><img class="heart-art" src="heart-dots.webp" alt=""></div>
+  <h2 id="roundDoneTitle">Synced!</h2>
+  <p id="roundDoneTime"></p>
+  <p id="roundDoneHistory"></p>
+  <!-- name it for the leaderboard (optional, leaderboard.js) -->
+  <section id="lbCard" class="lb-card" hidden aria-label="Leaderboard"></section>
+  <div class="rd-actions"><button id="newRound" class="big light" type="button">Start a new round</button></div>
+</div>
 
 <div class="actionbar"><button id="start" class="big" type="button">Start reading</button><button id="healthStart" type="button" class="secondary" hidden>Use AirPods</button></div>
 <dialog id="healthConsent" class="sheet" aria-labelledby="healthTitle">

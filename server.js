@@ -10,6 +10,7 @@
 //             no match = the old shared match)
 //   display-> {type:'hello', role:'display', match}   match = the big screen's own code (see below)
 //   phone  -> {type:'beat', t, bpm, quality, moved, sid, seq}    t is in SERVER time (ms)
+//   phone  -> {type:'newRound'}     after a won round: ask the big screen to start the next one
 //   phone  -> {type:'status', finger, bpm, quality, torch, sid, seq}
 //   phone  -> {type:'samples', cols, data:[[t, r, g, b, coverage, saturated, finger], ...], sid, seq}   every camera frame, recorded only
 //   phone  -> {type:'camera'|'device'|'score'|'event', ..., sid, seq}  recorded only (score/event: online host)
@@ -312,6 +313,12 @@ wss.on('connection', (ws) => {
     }
 
     if (ws.role === 'phone') {
+      if (m.type === 'newRound') {
+        // a phone asks its big screen for a new round (after a won one, see display.js)
+        toDisplays(matchOf(ws.match), { type: 'newRound', player: ws.player });
+        record({ type: 'mark', label: `new round asked by phone ${ws.player}` }, matchKey(ws.match));
+        return;
+      }
       if (!PHONE_REC.has(m.type)) return;
       const fresh = recordFrom(ws, keyOf(ws, m), m, { role: 'phone', player: m.player || ws.player });
       if (!fresh || m.resend) return; // already passed on the first time

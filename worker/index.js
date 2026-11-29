@@ -295,6 +295,12 @@ export class Room extends DurableObject {
       return;
     }
     if (a.role === 'phone') {
+      if (m.type === 'newRound') {
+        // a phone asks its big screen for a new round (after a won one, see display.js)
+        this.toDisplays(a.match || '', { type: 'newRound', player: a.player });
+        this.record({ type: 'mark', label: `new round asked by phone ${a.player}` }, matchKey(a.match || ''));
+        return;
+      }
       if (!PHONE_REC.has(m.type)) return;
       const fresh = this.recordFrom(ws, keyOf(m), m, { role: 'phone', player: m.player || a.player });
       if (!fresh || m.resend) return; // already passed on the first time

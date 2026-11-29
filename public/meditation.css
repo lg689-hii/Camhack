@@ -923,3 +923,20 @@ body.solo #roomcard { display:none !important; }
    hide the set-up help (checklist, tips, wave, camera options). It comes back
    the moment something needs fixing. phone.js sets .settled. */
 .handset.settled #align,.handset.settled #msg,.handset.settled #tips,.handset.settled #wavecard,.handset.settled .camopts { display:none !important; }
+
+/* ---- big screen: the round is won (phone.js renderRoundDone) ---- */
+#roundDone { position:fixed; inset:0; z-index:34; display:flex; flex-direction:column; align-items:center; justify-content:safe center; gap:10px; overflow-y:auto; overscroll-behavior:contain;
+  padding:calc(var(--st) + 28px) 20px calc(var(--sb) + 24px); text-align:center; color:var(--moon); opacity:0; transition:opacity 1s ease;
+  background:radial-gradient(circle at 50% 30%,#c8283f 0%,#8e1230 42%,#3d0a1a 85%,#22050f 100%); }
+.handset #roundDone[hidden] { display:none !important; }
+#roundDone.on { opacity:1; }
+.rd-heart { width:min(42vw,180px); aspect-ratio:1; flex:none; mix-blend-mode:screen; animation:rd-beat 1.2s ease-in-out infinite; }
+@keyframes rd-beat { 0%,45%,100% { transform:scale(1); } 15% { transform:scale(1.08); } 30% { transform:scale(1.02); } }
+#roundDoneTitle { margin:0; font:italic clamp(44px,13vw,64px)/1 var(--serif); letter-spacing:-.04em; }
+#roundDoneTime { margin:0; font:20px/1.3 var(--serif); }
+#roundDoneHistory { margin:0; font-size:15px; color:#ffe2cf; }
+#roundDoneHistory:empty { display:none; }
+#roundDone .lb-card { flex:none; margin-top:8px; }
+.rd-actions { display:flex; width:min(100%,400px); flex:none; margin-top:6px; }
+.rd-actions .big { flex:1; }
+@media (prefers-reduced-motion:reduce) { .rd-heart { animation:none; } #roundDone { transition:none; } }
