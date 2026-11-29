@@ -673,6 +673,7 @@ button.online-choice:active,.online-choice.picked { transform:scale(.98); border
 .duo-brand small { font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--mist); padding:4px 9px; border:1px solid #ffffff26; border-radius:999px; }
 #duo .iconbtn { color:var(--moon); }
 .duo-stage { position:relative; width:100%; height:min(44vh,92vw); min-height:250px; flex:none; }
+#duoSpark { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 #duoFx { position:absolute; left:-18px; top:-12%; width:calc(100% + 36px); height:114%; pointer-events:none; }
 .duo-heart { position:absolute; left:0; top:0; transform-origin:50% 50%; mix-blend-mode:screen; will-change:transform; transition:opacity .9s, filter .9s; }
 .duo-heart.waiting { opacity:.3; filter:saturate(.35); }
