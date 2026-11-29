@@ -793,44 +793,61 @@
   }
   drawGuide();
 
-  // ---- breathing cues you don't have to watch, so you can close your eyes:
-  //  * a soft tone that rises as you breathe in and falls as you breathe out
-  // It follows the same guide clock as the circle. Off by default.
-  // (There used to be a vibration at each turn too: removed, because shaking
-  // the phone moves the finger on the camera and corrupts the reading.)
+  // The fundamental stays steady while the circle opens and closes the overtones.
   let cueTone = store.get('cueTone') === true;
-  let tone = null, lastInhale = null;
+  const savedVolume = store.get('cueVolume');
+  let cueVolume = Number.isFinite(savedVolume) ? Math.max(0, Math.min(100, savedVolume)) : 55;
+  let tone = null;
   function guideNow() { const g = room ? window.HS.guide : guide; return g && g.on ? g : null; }
+
   function makeTone() {
     ensureAudio();
-    if (!ac || tone) return;
-    const g = ac.createGain(); g.gain.value = 0; g.connect(ac.destination);
-    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.connect(g);
-    const o1 = ac.createOscillator(), o2 = ac.createOscillator(), g2 = ac.createGain();
-    o1.type = 'sine'; o2.type = 'sine'; g2.gain.value = 0.35;
-    o1.connect(lp); o2.connect(g2); g2.connect(lp);
-    o1.start(); o2.start();
-    tone = { g, o1, o2 };
+    if (!ac) return;
+    const master = ac.createGain();
+    master.gain.value = 0;
+    master.connect(ac.destination);
+    const partials = [1, 2, 3].map(harmonic => {
+      const voice = ac.createOscillator();
+      const level = ac.createGain();
+      voice.frequency.value = 130.8128 * harmonic;
+      level.gain.value = harmonic === 1 ? 1 : 0;
+      voice.connect(level);
+      level.connect(master);
+      voice.start();
+      return level.gain;
+    });
+    tone = { master: master.gain, octave: partials[1], fifth: partials[2] };
   }
+
   function cueTick() {
     const g = guideNow();
-    const synced = room ? !!(window.HS.synced) : !!wasSynced;
-    const on = g && (stream || freshRate()) && !replaced;
-    const ph = on ? breathPhase(g, net.serverNow()) : null;
-    if (cueTone && on && !synced) {
-      makeTone();
-      if (tone) {
-        const t = ac.currentTime;
-        // pitch follows the breath (a calm fifth on top); volume swells a little with it
-        const f = 174 + 88 * ph.size;
-        tone.o1.frequency.setTargetAtTime(f, t, 0.08);
-        tone.o2.frequency.setTargetAtTime(f * 1.5, t, 0.08);
-        tone.g.gain.setTargetAtTime(0.035 + 0.05 * ph.size, t, 0.15);
-      }
-    } else if (tone) tone.g.gain.setTargetAtTime(0, ac.currentTime, 0.3);
-    lastInhale = on && !synced ? ph.inhale : null;
+    const synced = room ? !!window.HS.synced : wasSynced;
+    const audible = cueTone && cueVolume > 0 && g && (stream || freshRate()) && !replaced && !synced;
+    if (audible && !tone) makeTone();
+    if (!tone) return;
+    const now = ac.currentTime;
+    if (audible) {
+      const { size } = breathPhase(g, net.serverNow());
+      tone.octave.setTargetAtTime(0.04 + 0.40 * size, now, 0.018);
+      tone.fifth.setTargetAtTime(0.16 * size * size, now, 0.018);
+    }
+    tone.master.setTargetAtTime(audible ? 0.15 * (cueVolume / 100) ** 2 : 0, now, 0.06);
   }
   setInterval(cueTick, 50);
+
+  const volumeSlider = $('cueVolume');
+  volumeSlider.value = cueVolume;
+  function showVolume() {
+    $('cueVolumeValue').textContent = cueVolume + '%';
+    volumeSlider.setAttribute('aria-valuetext', cueVolume + '%');
+  }
+  volumeSlider.oninput = () => {
+    cueVolume = volumeSlider.valueAsNumber;
+    showVolume();
+    cueTick();
+  };
+  volumeSlider.onchange = () => store.set('cueVolume', cueVolume);
+  showVolume();
   function renderCueButtons() {
     $('cueToneToggle').textContent = `Breathing tone: ${cueTone ? 'on' : 'off'}`;
     $('cueToneToggle').setAttribute('aria-pressed', String(cueTone));
