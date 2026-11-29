@@ -336,11 +336,10 @@
       stage = 3;
       const left = Math.max(1, Math.ceil((meter.holdMs - meter.held) / 1000));
       both('In sync. Hold it there…', `Keep breathing together for ${left} more second${left === 1 ? '' : 's'}.`);
-    } else if (L.breath === null && (L.spanMs || 0) < (L.needMs || meter.opts.minOverlapMs)) {
+    } else if (L.breath === null && (L.spanMs || 0) < (L.needMs || meter.opts.minOverlapMs) && !L.locked) {
       stage = 2;
-      const left = Math.max(1, Math.ceil(((L.needMs || meter.opts.minOverlapMs) - (L.spanMs || 0)) / 1000));
       both(meter.frozen ? 'Back together: picking up where you left off' : 'Breathe in as the circle grows, out as it shrinks',
-        meter.frozen ? `Tuning in again… ${left} s` : `Tuning in to your breathing… ${left} s`);
+        'Slow and deep.');
     } else {
       stage = 2;
       // is the bond dropping (or the hold draining)? Then say why.
@@ -417,7 +416,7 @@
         dataMeter.opts.settle = meter.opts.settle; dataMeter.tick(lA, lB, 250);
         bothLiveSince = both ? (bothLiveSince ?? performance.now()) : null;
         if (both && S.startedAt === null && !S.finale) S.startedAt = net.serverNow();
-        if (!S.guide.on && both && performance.now() - bothLiveSince > 3000) setGuide(true);
+        if (!S.guide.on && both && performance.now() - bothLiveSince > 1000) setGuide(true);
         judgeBreaths();
         updateSettle(both);
         for (const [v, text] of [[0.25, 'Getting closer…'], [0.5, 'Halfway there!'], [0.75, 'Almost there!']]) {

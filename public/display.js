@@ -257,8 +257,8 @@
     bothLiveSince = both ? (bothLiveSince ?? performance.now()) : null;
     if (both && attemptStart === null && !finale) { attemptStart = performance.now(); attemptStartServer = net.serverNow(); }
     if (attemptStart !== null && !finale) timeline.add(net.serverNow(), meter.last.C, meter.bond);
-    // start the guide by itself once both hearts have been steady for 3 s
-    if (autoGuide && !guide.on && !guideTurnedOff && both && performance.now() - bothLiveSince > 3000) setGuide(true, guide.rate);
+    // start the guide by itself as soon as both hearts are found (1 s to be sure)
+    if (autoGuide && !guide.on && !guideTurnedOff && both && performance.now() - bothLiveSince > 1000) setGuide(true, guide.rate);
     judgeBreaths();
     updateSettle(both);
     logTick(both);
@@ -336,11 +336,10 @@
       main = 'In sync! Hold it, keep breathing';
       sub = `Stay with the circle together for ${left} more second${left === 1 ? '' : 's'}.`;
       per.A = per.B = `In sync ❤ Hold it, keep breathing: ${left} s`;
-    } else if (L.breath === null && (L.spanMs || 0) < minSpan) {
+    } else if (L.breath === null && (L.spanMs || 0) < minSpan && !L.locked) {
       stage = 2;
-      const left = Math.max(1, Math.ceil((minSpan - (L.spanMs || 0)) / 1000));
       main = 'Breathe in as the circle grows, out as it shrinks';
-      sub = `Tuning in to your breathing… ${left} s`;
+      sub = 'Slow and deep.';
       per.A = per.B = 'Breathe in as it grows, out as it shrinks. Slow and deep.';
     } else {
       stage = 2;

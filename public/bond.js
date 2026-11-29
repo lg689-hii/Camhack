@@ -100,7 +100,7 @@
     // ---- mode 'guide' (default): listen for the breathing guide's rhythm ----
     guide: null,     // {on, rate (breaths/min), t0 (server ms)}; set by BondMeter.setGuide
     guideWindowMs: 20000, // fit this much heart rate (at least 2 breaths, see guideWindow)
-    guideMinCycles: 1.5,  // need at least this many breaths of data per person
+    guideMinCycles: 1,  // need at least this many breaths of data per person
     shareFull: null, // share of the wobble that counts as fully following (null: cFull - 0.35, by level)
     swingFull: 2.5,  // bpm (half the rise-and-fall) that counts as a full swing...
     swingMin: 0.5,   // ...and this little or less counts as none
@@ -320,7 +320,7 @@
     const fa = guideFit(sA, g, o, sA[sA.length - 1].t), fb = guideFit(sB, g, o, sB[sB.length - 1].t);
     out.guideMode = true;
     out.spanMs = Math.min(fa.spanMs || 0, fb.spanMs || 0);
-    // a wider "warming up" window than classic: the fit needs ~1.5 breaths each
+    // a wider "warming up" window than classic: the fit needs ~1 breath each (guideMinCycles)
     out.needMs = o.guideMinCycles * 60000 / g.rate;
     if (fa.share === undefined || fb.share === undefined) { out.raw = o.wRate * out.rate; return out; }
     const shareFull = o.shareFull ?? Math.max(0.35, (o.cFull ?? 0.8) - 0.25);
