@@ -757,62 +757,61 @@
     return { ctx, W: rr.width, H: rr.height };
   }
 
-  // ---- a heart-rate line under each heart: the last 20 s, translucent,
-  // scrolling, fading in from the left, with how it's changing written above
-  // its end (↑ 3 / ↓ 2 / steady, over the last 5 s). Each stays on its own
-  // side (you left, your partner right), even as the hearts come together.
-  const SPARK_MS = 20000;
-  const trend = { A: { v: 0 }, B: { v: 0 } };
+  // ---- a heart-monitor trace under each heart: a spike (P, QRS, T) at every
+  // real beat of that heart, scrolling right to left over the last few
+  // seconds, with a bright tip that flares on each beat. Each stays in its
+  // own half (you left, your partner right), even as the hearts merge.
+  const TRACE_MS = 4000;
   function drawSparks(now, cy, r, synced) {
     const f = fitCanvas($('duoSpark'));
     if (!f) return;
     const { ctx, W, H } = f;
-    const x1 = now - SPARK_MS;
-    for (const k of [them, me]) {
-      const { ts, ys: raw } = hrGrid(k, x1, 200);
-      if (raw.length < 12) continue;
-      const ys = smooth(raw, 5);
-      let lo = Infinity, hi = -Infinity;
-      for (const v of ys) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
-      const mid = (lo + hi) / 2, half = Math.max(3, (hi - lo) / 2) * 1.2;
-      const w = Math.min(1.8 * r, W * 0.42), bh = Math.min(46, H * 0.15);
+    const x1 = now - TRACE_MS, blip = HeartsFX.blip;
+    ctx.globalCompositeOperation = 'lighter';
+    for (const k of [me, them]) {
+      const w = Math.min(1.8 * r, W * 0.42), bh = Math.min(48, H * 0.16);
       const left = (k === me ? W * 0.25 : W * 0.75) - w / 2; // fixed halves: never overlap
       const top = Math.min(H - bh - 6, cy + r * 0.9);
-      const X = (t) => left + w * (t - x1) / SPARK_MS;
-      const Y = (v) => top + bh / 2 - ((v - mid) / half) * (bh / 2);
-      const pts = ts.map((t, i) => [X(t), Y(ys[i])]);
+      const base = top + bh * 0.66, amp = bh * 0.6;
       const col = k === me ? colours.A : colours.B;
-      const alpha = synced ? 0.5 : 0.85;
-      const env = calm ? 0 : clock.env(k);
-      // soft fill under the line
-      ctx.beginPath(); curve(ctx, pts);
-      ctx.lineTo(pts[pts.length - 1][0], top + bh); ctx.lineTo(pts[0][0], top + bh); ctx.closePath();
-      const gf = ctx.createLinearGradient(0, top, 0, top + bh);
-      gf.addColorStop(0, hexA(col, 0.1 * alpha)); gf.addColorStop(1, hexA(col, 0));
-      ctx.fillStyle = gf; ctx.fill();
-      // the line, fading in from the left
-      const gs = ctx.createLinearGradient(left, 0, left + w, 0);
-      gs.addColorStop(0, hexA(col, 0)); gs.addColorStop(0.35, hexA(col, 0.4 * alpha)); gs.addColorStop(1, hexA(col, 0.75 * alpha));
-      ctx.strokeStyle = gs; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      ctx.shadowColor = hexA(col, 0.5); ctx.shadowBlur = 6;
-      ctx.beginPath(); curve(ctx, pts); ctx.stroke(); ctx.shadowBlur = 0;
-      // the newest point beats with the heart
+      const alpha = synced ? 0.6 : 1;
+      // faint baseline, fading at both ends
+      const gb = ctx.createLinearGradient(left, 0, left + w, 0);
+      gb.addColorStop(0, hexA('#efece1', 0)); gb.addColorStop(0.5, hexA('#efece1', 0.08)); gb.addColorStop(1, hexA('#efece1', 0));
+      ctx.strokeStyle = gb; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(left, Math.round(base) + 0.5); ctx.lineTo(left + w, Math.round(base) + 0.5); ctx.stroke();
+      const bs = beats[k].filter((t) => t > x1 - 600 && t <= now + 300);
+      if (!live(k) || !bs.length) continue;
+      const step = 3, pts = []; // fine enough to catch every sharp R spike at full height
+      let j = 0;
+      for (let t = x1; t <= now; t += step) {
+        while (j < bs.length - 1 && bs[j + 1] - t < 260) j++;
+        let v = 0;
+        for (let q = Math.max(0, j - 1); q <= Math.min(bs.length - 1, j + 1); q++) v += blip(t - bs[q]);
+        pts.push([left + (w * (t - x1)) / TRACE_MS, base - v * amp]);
+      }
+      if (pts.length < 2) continue;
+      const trail = (a) => {
+        const g = ctx.createLinearGradient(left, 0, left + w, 0);
+        g.addColorStop(0, hexA(col, 0)); g.addColorStop(0.35, hexA(col, 0.45 * a * alpha)); g.addColorStop(1, hexA(col, a * alpha));
+        return g;
+      };
+      const path = () => { ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); };
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      path(); ctx.strokeStyle = trail(0.22); ctx.lineWidth = 6; ctx.stroke();   // soft glow
+      path(); ctx.strokeStyle = trail(1); ctx.lineWidth = 1.8;
+      ctx.shadowColor = col; ctx.shadowBlur = 10; ctx.stroke(); ctx.shadowBlur = 0;
+      // the tip flares on each new beat
+      const last = bs.filter((t) => t <= now).pop();
+      const fresh = last === undefined ? 0 : Math.max(0, 1 - (now - last) / 500);
       const [ex, ey] = pts[pts.length - 1];
-      ctx.fillStyle = hexA(col, 0.25 * alpha * (1 + env)); ctx.beginPath(); ctx.arc(ex, ey, 6 + 4 * env, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = hexA(col, alpha); ctx.beginPath(); ctx.arc(ex, ey, 2.6 + 1.2 * env, 0, Math.PI * 2); ctx.fill();
-      // how it's changing: now vs 5 s ago, eased so the number doesn't jitter
-      const back = Math.max(0, ys.length - 1 - 25);
-      const tr = trend[k];
-      tr.v += (ys[ys.length - 1] - ys[back] - tr.v) * 0.08;
-      const d = Math.round(tr.v);
-      const label = d >= 1 ? `↑ ${d}` : d <= -1 ? `↓ ${-d}` : 'steady';
-      ctx.font = '600 11px "DM Sans",system-ui,sans-serif';
-      ctx.textBaseline = 'bottom';
-      const tw = ctx.measureText(label).width;
-      const lx = Math.max(left, Math.min(ex - tw / 2, W - tw - 4));
-      ctx.fillStyle = hexA('#efece1', 0.7 * alpha);
-      ctx.fillText(label, lx, Math.max(12, ey - 10));
+      const hr = 8 + 12 * fresh;
+      const halo = ctx.createRadialGradient(ex, ey, 0, ex, ey, hr);
+      halo.addColorStop(0, hexA(col, (0.5 + 0.5 * fresh) * alpha)); halo.addColorStop(1, hexA(col, 0));
+      ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(ex, ey, hr, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = hexA('#ffffff', alpha); ctx.beginPath(); ctx.arc(ex, ey, 1.6 + 1.2 * fresh, 0, Math.PI * 2); ctx.fill();
     }
+    ctx.globalCompositeOperation = 'source-over';
   }
 
   // ---- heart-rate waves: both heart rates over the last 20 s, each around its
