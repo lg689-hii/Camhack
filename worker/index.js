@@ -269,7 +269,11 @@ export class Room extends DurableObject {
         this.record({ type: 'conn', role: 'phone', player: p, up: true, match: match || undefined, dev: key || String(m.dev || '').slice(0, 40) || undefined }, room || matchKey(match));
         if (before.role === 'phone' && ((before.room || '') !== room || (before.match || '') !== match)) this.presence(undefined, before.room || '', before.match || '');
         if (room) this.send(ws, { type: 'joined', room, player: p });
-        else this.send(ws, await this.guideOf(match));
+        else {
+          this.send(ws, await this.guideOf(match));
+          // tell the big screen which page load this is: a new one = a fresh scan = a new round
+          this.toDisplays(match, { type: 'phoneHello', player: p, load: String(m.load || '').slice(0, 40) });
+        }
       }
       this.presence(undefined, room, match);
       return;

@@ -161,6 +161,7 @@
       if (!sim) { P.A.present = m.A; P.B.present = m.B; }
       render(); return;
     }
+    if (m.type === 'phoneHello') { onPhoneHello(m.player, m.load); return; }
     if (m.type === 'guide') { if (m.t0 !== guide.t0 || m.on !== guide.on) evalCycle = null; guide = m; meter.setGuide(m); dataMeter.setGuide(m); return; }
     // a phone tapped "Start a new round": only once this round is won, so a stray tap can't wipe a round in play
     if (m.type === 'newRound') { if (finale && !sim) { newRound(); flash(`round ${round}: started from phone ${m.player}`); } return; }
@@ -587,6 +588,20 @@
     setTimeout(() => { b.textContent = old; }, 1800);
   });
   $('finaleCard').addEventListener('click', (e) => e.stopPropagation());
+  // Every fresh scan of a QR code starts a new session: a phone page that opens
+  // anew (new `load` id) wipes whatever the last round left (bond, hold, the
+  // ending). A phone coming back from a dropout (same page, same id) carries on.
+  const phoneLoads = { A: null, B: null };
+  function onPhoneHello(k, load) {
+    if (sim || !(k in phoneLoads) || !load) return;
+    const before = phoneLoads[k];
+    phoneLoads[k] = load;
+    if (before === load) return; // reconnect of the same page
+    const used = finale || attemptStart !== null || meter.bond > 0.01;
+    if (!used) return; // nothing to clear yet
+    newRound();
+    flash(`round ${round}: new scan from phone ${k}`);
+  }
   function newRound() { round++; net.send({ type: 'mark', label: `round ${round}` }); resetRound(); render(); }
   document.getElementById('finale').addEventListener('click', newRound);
 

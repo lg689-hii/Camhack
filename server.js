@@ -11,6 +11,8 @@
 //   display-> {type:'hello', role:'display', match}   match = the big screen's own code (see below)
 //   phone  -> {type:'beat', t, bpm, quality, moved, sid, seq}    t is in SERVER time (ms)
 //   phone  -> {type:'newRound'}     after a won round: ask the big screen to start the next one
+//   server -> display: {type:'phoneHello', player, load}   a phone (re)connected; `load` is new for
+//             every page load (a fresh QR scan), the same on reconnects: the big screen starts a new round
 //   phone  -> {type:'status', finger, bpm, quality, torch, sid, seq}
 //   phone  -> {type:'samples', cols, data:[[t, r, g, b, coverage, saturated, finger], ...], sid, seq}   every camera frame, recorded only
 //   phone  -> {type:'camera'|'device'|'score'|'event', ..., sid, seq}  recorded only (score/event: online host)
@@ -291,7 +293,11 @@ wss.on('connection', (ws) => {
         record({ type: 'conn', role: 'phone', player: p, up: true, match: match || undefined, dev: key || String(m.dev || '').slice(0, 40) || undefined }, room || matchKey(match));
         console.log(`phone ${p} connected${room ? ' to online room ' + room : match ? ' to match ' + match : ''}`);
         if (room) send(ws, { type: 'joined', room, player: p });
-        else send(ws, matchOf(match).guide);
+        else {
+          send(ws, matchOf(match).guide);
+          // tell the big screen which page load this is: a new one = a fresh scan = a new round
+          toDisplays(matchOf(match), { type: 'phoneHello', player: p, load: String(m.load || '').slice(0, 40) });
+        }
         presence(room, match);
       }
       return;

@@ -325,7 +325,10 @@
     guide: null,
   };
 
-  const hello = () => (room ? { type: 'hello', role: 'phone', player, room, key: deviceKey, join: joining || undefined } : { type: 'hello', role: 'phone', player, match, dev: deviceKey });
+  // load: a new id each time the page opens (a fresh QR scan, or a reload) and the
+  // same on every reconnect, so the big screen can tell "new player" from "back again"
+  const pageLoad = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const hello = () => (room ? { type: 'hello', role: 'phone', player, room, key: deviceKey, join: joining || undefined } : { type: 'hello', role: 'phone', player, match, dev: deviceKey, load: pageLoad });
   const net = Net(hello, onMessage, (up) => { if (!up) { coach = null; updateScreenAudio(); hideScreenSync(); } render(); emit('net', { up }); });
   window.HS.net = net;
   net.rec({ type: 'device', page: 'phone', dev: deviceKey, player, room, match, ua: navigator.userAgent, app: !!nativeApp, screen: [screen.width, screen.height, devicePixelRatio], url: location.search });
