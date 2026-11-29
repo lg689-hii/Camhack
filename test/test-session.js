@@ -31,6 +31,21 @@ function check(name, ok, info = '') { console.log(`${ok ? 'PASS' : 'FAIL'}  ${na
   check('setLevel switches the meter', m.holdMs === Bond.LEVELS.deep.holdMs && m.opts.cFull === Bond.LEVELS.deep.cFull && m.rate === Bond.LEVELS.deep.rate);
 }
 
+{
+  // the last 3 s of the hold can't be lost
+  const m = new Bond.BondMeter(Bond.levelOpts('normal'));
+  m.bond = 0.95; m._flood();
+  for (let t = 0; t < m.holdMs - 2500; t += 250) m.tick(true, true, 250); // 2.5 s left
+  m.bond = 0.2; m._flood();
+  check('hold: in the last 3 s a drop does not end In sync', m.flooded && m.safe);
+  for (let t = 0; t < 3000; t += 250) m.tick(false, true, 250); // even a finger off
+  check('hold: ...and the round is still won', m.won, `held ${m.held} of ${m.holdMs}`);
+  const m2 = new Bond.BondMeter(Bond.levelOpts('normal'));
+  m2.bond = 0.95; m2._flood();
+  for (let t = 0; t < m2.holdMs - 4000; t += 250) m2.tick(true, true, 250); // 4 s left: not safe yet
+  m2.bond = 0.2; m2._flood();
+  check('hold: earlier than that a drop still counts', !m2.flooded && !m2.safe);
+}
 // ---- resume after a pause: the bond stays put until there is enough new history
 {
   const m = new Bond.BondMeter({});

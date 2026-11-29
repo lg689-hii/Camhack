@@ -565,6 +565,9 @@
       this.off = opts.off ?? 0.8;      // ... and off below this one
       this.fade = opts.fade ?? 0.93;   // per 250 ms while a heart is quiet
       this.holdMs = opts.holdMs ?? 8000;
+      // the last graceMs of the hold can't be lost: once that close, the ring
+      // fills to the end and the round is won whatever the bond does
+      this.graceMs = opts.graceMs ?? 3000;
       this.keepMs = Math.max(40000, this.opts.windowMs + 10000);
       this.reset();
     }
@@ -590,6 +593,7 @@
     // start the heart-rate history again, but keep the bond and the hold where
     // they were until there is enough new history to score
     resume() { this.beats = { A: [], B: [] }; this.frozen = true; }
+    get safe() { return this.holdMs > 0 && this.held > 0 && this.held >= this.holdMs - this.graceMs; }
     get hold() { return this.holdMs > 0 ? Math.min(1, this.held / this.holdMs) : (this.flooded ? 1 : 0); }
     // the breathing guide {on, rate, t0 (server ms)}: mode 'guide' listens for it
     setGuide(g) { this.opts.guide = g && g.on ? { on: true, rate: Number(g.rate) || 6, t0: g.t0 } : null; }
@@ -643,13 +647,13 @@
       if (!liveA || !liveB) this.bond *= this.fade;
       this._flood();
       if (this.won) return;
-      if (this.flooded) this.held += dtMs;
+      if (this.flooded || this.safe) this.held += dtMs;
       else this.held = Math.max(0, this.held - 2 * dtMs);
       if (this.holdMs <= 0 ? this.flooded : this.held >= this.holdMs) this.won = true;
     }
     _flood() {
       if (!this.flooded && this.bond >= this.on) this.flooded = true;
-      if (this.flooded && this.bond < this.off) this.flooded = false;
+      if (this.flooded && this.bond < this.off && !this.safe) this.flooded = false; // (not in the last graceMs of the hold)
     }
   }
 
