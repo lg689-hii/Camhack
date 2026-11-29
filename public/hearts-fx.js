@@ -122,7 +122,9 @@
     // 1 = the two pictures beat at exactly the same moment
     together() { return 1 - 2 * Math.abs(wrap(this.h.A.phi - this.h.B.phi)); }
     // how strongly the hearts should look as one, from the bond (0..1)
-    static weight(bond, synced) { return synced ? 1 : 0.15 + 0.85 * smooth(0.12, 0.85, bond); }
+    // (kept small until the bond is really high: below ~40% each picture beats
+    // with its own real heart, and even close to sync it only leans halfway)
+    static weight(bond, synced) { return synced ? 1 : 0.5 * smooth(0.4, 0.9, bond); }
   }
 
   // ---------------------------------------------------------------- colours
@@ -374,7 +376,80 @@
     }
   }
 
-  const api = { HeartClock, HeartFX, palette, COLOURS, NEXT, smooth };
+  // ---------------------------------------------------------------- cardiogram
+  // A glowing heart-monitor trace, just for the look: each REAL beat (the
+  // timestamps the phones sent) is drawn as a full ECG complex (P wave, sharp
+  // QRS spike, T wave), scrolling right to left over the last spanMs, with a
+  // bright tip at "now". Both hearts share one baseline, so as they come into
+  // step their spikes start to line up. Not part of any score.
+  // rows: [{ beats: [server ms], color: '#rrggbb' }], now: server ms
+  function blip(dt) { // dt = ms since the R peak; about -0.4..1
+    if (dt < -260 || dt > 480) return 0;
+    const g = (m, w) => Math.exp(-((dt - m) * (dt - m)) / (2 * w * w));
+    return 0.13 * g(-170, 32)   // P
+         - 0.16 * g(-28, 7)     // Q
+         + 1.0 * g(0, 8)        // R
+         - 0.38 * g(24, 9)      // S
+         + 0.27 * g(270, 58);   // T
+  }
+  function drawBeatLine(canvas, now, rows, spanMs = 5000) {
+    if (!canvas) return;
+    const rr = canvas.getBoundingClientRect(), dpr = Math.min(2, root.devicePixelRatio || 1);
+    const w = Math.round(rr.width * dpr), h = Math.round(rr.height * dpr);
+    if (!w || !h) return;
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const W = rr.width, H = rr.height;
+    ctx.clearRect(0, 0, W, H);
+    const x0 = now - spanMs, step = Math.max(1.5, spanMs / W / 2);
+    const base = H * 0.64, amp = H * 0.56;
+    // faint monitor grid
+    ctx.strokeStyle = 'rgba(239,236,225,0.05)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = W - 0.5; x > 0; x -= 24) { ctx.moveTo(Math.round(x) + 0.5, 0); ctx.lineTo(Math.round(x) + 0.5, H); }
+    ctx.moveTo(0, Math.round(base) + 0.5); ctx.lineTo(W, Math.round(base) + 0.5);
+    ctx.stroke();
+    ctx.globalCompositeOperation = 'lighter';
+    rows.forEach((row) => {
+      const bs = row.beats.filter((t) => t > x0 - 600 && t <= now + 300);
+      const pts = [];
+      let j = 0;
+      for (let t = x0; t <= now; t += step) {
+        while (j < bs.length - 1 && bs[j + 1] - t < 260) j++;
+        let v = 0;
+        for (let q = Math.max(0, j - 1); q <= Math.min(bs.length - 1, j + 1); q++) v += blip(t - bs[q]);
+        pts.push([(W * (t - x0)) / spanMs, base - v * amp]);
+      }
+      if (pts.length < 2) return;
+      const trail = (a) => {
+        const g = ctx.createLinearGradient(0, 0, W, 0);
+        g.addColorStop(0, hexAlpha(row.color, 0)); g.addColorStop(0.35, hexAlpha(row.color, 0.45 * a)); g.addColorStop(1, hexAlpha(row.color, a));
+        return g;
+      };
+      const path = () => { ctx.beginPath(); pts.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); };
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      // wide soft glow, then the bright line
+      path(); ctx.strokeStyle = trail(0.22); ctx.lineWidth = 6; ctx.stroke();
+      path(); ctx.strokeStyle = trail(1); ctx.lineWidth = 1.8;
+      ctx.shadowColor = row.color; ctx.shadowBlur = 10; ctx.stroke(); ctx.shadowBlur = 0;
+      // the tip: flares on each new beat
+      const last = bs.filter((t) => t <= now).pop();
+      const fresh = last === undefined ? 0 : Math.max(0, 1 - (now - last) / 500);
+      const [ex, ey] = pts[pts.length - 1];
+      const halo = ctx.createRadialGradient(ex, ey, 0, ex, ey, 10 + 14 * fresh);
+      halo.addColorStop(0, hexAlpha(row.color, 0.55 + 0.45 * fresh)); halo.addColorStop(1, hexAlpha(row.color, 0));
+      ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(ex, ey, 10 + 14 * fresh, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(ex, ey, 1.8 + 1.2 * fresh, 0, TAU); ctx.fill();
+    });
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  function hexAlpha(hex, a) {
+    const n = parseInt(String(hex).replace('#', '').slice(0, 6), 16);
+    return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${Math.max(0, Math.min(1, a)).toFixed(3)})`;
+  }
+
+  const api = { HeartClock, HeartFX, palette, COLOURS, NEXT, smooth, drawBeatLine, blip };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  else { root.HeartClock = HeartClock; root.HeartFX = HeartFX; root.HeartPalette = palette; root.HeartsFX = api; }
+  else { root.HeartClock = HeartClock; root.HeartFX = HeartFX; root.HeartPalette = palette; root.HeartsFX = api; root.drawBeatLine = drawBeatLine; }
 })(typeof window !== 'undefined' ? window : globalThis);

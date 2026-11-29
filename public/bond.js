@@ -9,7 +9,7 @@
 //
 //     HR(t) ~ mean + drift*t + a*cos(2*pi*f*(t - t0)) + b*sin(2*pi*f*(t - t0))
 //
-// to their last ~25 s of heart rate (f = guide rate, t0 = when the guide
+// to their last ~20 s of heart rate (f = guide rate, t0 = when the guide
 // started). That needs no evenly spaced data, so gaps (finger lifted, beats
 // thrown out because the hand moved) just leave holes, and obviously wrong
 // points are dropped and the fit redone. From the fit, per person:
@@ -18,10 +18,10 @@
 //     timing = where in the breath the heart rate peaks (atan2(b, a))
 //     follow = clamp(share / shareFull) * clamp((swing - 0.5) / (2.5 - 0.5))
 // and for the pair (each heart reacts to the breath with its own delay):
-//     agree  = 1 if the timings are within 70 degrees, fading to 0 at 140
+//     agree  = 1 if the timings are within 55 degrees, fading to 0 at 120
 //              (half a breath apart = breathing in opposite halves = 0)
 //     breath = sqrt(followA * followB) * agree
-//   raw = (1 - wRate) * breath + wRate * rate      (same small bonus as classic)
+//   raw = (1 - wRate) * breath + wRate * rate      (wRate is 0 by default: no free points)
 // Someone not breathing with the guide has little wobble AT the guide's rate,
 // so strangers ignoring it don't sync by luck. With the guide off, the score
 // falls back to 'classic' below.
@@ -72,7 +72,7 @@
   'use strict';
 
   const DEFAULTS = {
-    wRate: 0.1,      // raw = (1-wRate)*breath + wRate*rate: the share of the score for similar heart rates
+    wRate: 0,        // raw = (1-wRate)*breath + wRate*rate: share of the score for similar heart rates (off: no free points)
     sigmaRate: 10,   // bpm: how forgiving that bonus is (37% at 10 bpm apart)
     sigma: 4,        // bpm: rate match R for the rhythm panel (not scored)
     wR: 0.6,         // rhythm panel only: tempo = wR*R + wP*PLV
@@ -95,7 +95,7 @@
     gap0: null,      // starting gap (bpm), set by BondMeter once per round
     // ---- mode 'guide' (default): listen for the breathing guide's rhythm ----
     guide: null,     // {on, rate (breaths/min), t0 (server ms)}; set by BondMeter.setGuide
-    guideWindowMs: 25000, // fit this much heart rate (at least 2.5 breaths, see guideWindow)
+    guideWindowMs: 20000, // fit this much heart rate (at least 2 breaths, see guideWindow)
     guideMinCycles: 1.5,  // need at least this many breaths of data per person
     shareFull: null, // share of the wobble that counts as fully following (null: cFull - 0.35, by level)
     swingFull: 2.5,  // bpm (half the rise-and-fall) that counts as a full swing...
@@ -103,8 +103,8 @@
     // the two hearts react to the breath with their own delays (real pairs
     // following well were 26-113 degrees apart), so timing up to agreeFullDeg
     // apart counts as together, fading to nothing at agreeZeroDeg
-    agreeFullDeg: 70,
-    agreeZeroDeg: 140,
+    agreeFullDeg: 55,
+    agreeZeroDeg: 120,
   };
   DEFAULTS.mode = 'guide';
 
@@ -263,8 +263,8 @@
     const res = pts.map((p) => p.hr - basis.reduce((s, fn, j) => s + c[j] * fn(p.t), 0));
     return { c, res, ss: res.reduce((s, r) => s + r * r, 0) };
   }
-  // how much heart-rate history to fit: ~2.5 breaths, at least guideWindowMs
-  const guideWindow = (g, o) => Math.max(o.guideWindowMs, 2.5 * 60000 / g.rate);
+  // how much heart-rate history to fit: ~2 breaths, at least guideWindowMs
+  const guideWindow = (g, o) => Math.max(o.guideWindowMs, 2 * 60000 / g.rate);
   // Fit ONE person's heart rate to the guide's rhythm (see the top of the file).
   // Returns {share, swing, phase, wobble, spanMs, n} or {spanMs} if not enough yet.
   function guideFit(series, g, o, end) {
@@ -298,7 +298,7 @@
     // a wider "warming up" window than classic: the fit needs ~1.5 breaths each
     out.needMs = o.guideMinCycles * 60000 / g.rate;
     if (fa.share === undefined || fb.share === undefined) { out.raw = o.wRate * out.rate; return out; }
-    const shareFull = o.shareFull ?? Math.max(0.25, (o.cFull ?? 0.8) - 0.35);
+    const shareFull = o.shareFull ?? Math.max(0.35, (o.cFull ?? 0.8) - 0.25);
     const follow = (fit) => Math.min(1, fit.share / shareFull) * Math.max(0, Math.min(1, (fit.swing - o.swingMin) / (o.swingFull - o.swingMin)));
     out.followA = follow(fa); out.followB = follow(fb);
     out.shareA = fa.share; out.shareB = fb.share; out.swingA = fa.swing; out.swingB = fb.swing;
@@ -462,10 +462,10 @@
   const LEVELS = {
     // timed with the guide scoring: pairs who follow the guide from the start
     // win in about 40 s (Gentle), 1 min (Normal), 1 min 15 (Deep); the hold is
-    // ~1, 2 and 2.5 breaths in a row in sync
+    // 10 s (one breath) at every level
     gentle: { label: 'Gentle', on: 0.85, off: 0.75, rate: 0.12, holdMs: 10000, cFull: 0.75 },
-    normal: { label: 'Normal', on: 0.9, off: 0.8, rate: 0.06, holdMs: 18000, cFull: 0.8 },
-    deep:   { label: 'Deep',   on: 0.9, off: 0.82, rate: 0.05, holdMs: 25000, cFull: 0.85 },
+    normal: { label: 'Normal', on: 0.9, off: 0.8, rate: 0.06, holdMs: 10000, cFull: 0.8 },
+    deep:   { label: 'Deep',   on: 0.9, off: 0.82, rate: 0.05, holdMs: 10000, cFull: 0.85 },
   };
   const levelOpts = (name) => { const l = LEVELS[name] || LEVELS.normal; const { label, ...o } = l; return o; };
 
@@ -526,7 +526,8 @@
       if (this.frozen && r.breath !== null) this.frozen = false;
       if (r.raw !== null) {
         this.last = r;
-        if (!this.frozen) this.bond += this.rate * (r.raw - this.bond); // rises gradually rather than jumping
+        // rises gradually, falls twice as fast: a slip shows straight away
+        if (!this.frozen) this.bond += (r.raw < this.bond ? 2 : 1) * this.rate * (r.raw - this.bond);
       }
       this._flood();
       return r;

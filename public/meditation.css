@@ -86,7 +86,9 @@
   border:1.5px solid #efece180; background:radial-gradient(circle, #efece11c, #efece105 62%, transparent 70%); opacity:0; transform:scale(.62); transition:opacity .8s; }
 #breathring.on { opacity:1; }
 #breathtext { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); font:italic clamp(18px,2.6cqw,34px) var(--serif); white-space:nowrap; color:var(--moon); transition:opacity .8s; pointer-events:none; }
-.synced #breathtext { opacity:0; }
+.synced #breathtext { top:9%; font-size:clamp(16px,2.2cqw,28px); opacity:.9; } /* the guide keeps going while you hold */
+#flood b { font-weight:inherit; color:#abe5a6; }
+#flood .hold-left { font:600 .62em/1 "DM Sans",system-ui,sans-serif; font-variant-numeric:tabular-nums; padding:.3em .6em; margin-left:.3em; border-radius:999px; background:#abe5a622; color:#abe5a6; vertical-align:middle; }
 
 /* each heart sits on its side, drifts inwards as the bond grows, and meets the other when in sync */
 .heart-slot { position:absolute; top:50%; left:calc(var(--hx)*1cqw); width:calc(var(--hw)*1cqw); aspect-ratio:1; margin:calc(var(--hw)*-.5cqw) 0 0 calc(var(--hw)*-.5cqw);
@@ -128,7 +130,10 @@
 .qr { background:white; width:clamp(108px,15cqw,168px); aspect-ratio:1; padding:7px; border-radius:6px; }
 .qr svg { width:100%; height:100%; display:block; }
 
-.waves { display:none; margin:18px 4% 0; padding-top:14px; border-top:1px solid #ffffff1f; }
+.beatline { display:none; margin:12px 4% 0; }
+.waving .beatline { display:block; }
+#beatline { display:block; width:100%; height:48px; }
+.waves { display:none; margin:10px 4% 0; padding-top:12px; border-top:1px solid #ffffff1f; }
 .waving .waves { display:block; }
 .waves-head { display:flex; justify-content:space-between; align-items:baseline; gap:10px; font-size:13px; color:var(--mist); }
 .waves-head span { font:17px var(--serif); color:var(--moon); }
@@ -217,8 +222,8 @@ body.immersive { --paper:#1f3029; --ink:#efece1; --muted:#b4c2b7; --line:#ffffff
 .immersive .visual { background:var(--night); border-radius:0; overflow:visible; }
 .immersive .visual-head { border-bottom:0; padding:0 0 4px; }
 .immersive .stage { max-width:calc((100dvh - 230px) / .62); margin:0 auto; }
-body.immersive.waving .stage { max-width:calc((100dvh - 390px) / .62); }
-body.immersive.waving.rhythm .stage { max-width:calc((100dvh - 560px) / .62); }
+body.immersive.waving .stage { max-width:calc((100dvh - 445px) / .62); }
+body.immersive.waving.rhythm .stage { max-width:calc((100dvh - 615px) / .62); }
 body.immersive.rhythm .stage { max-width:calc((100dvh - 400px) / .62); }
 .immersive .session-copy h1 { font-size:clamp(30px,2.6vw,42px); }
 .immersive #steps li.done::before { background:#abe5a62e; border-color:transparent; color:#abe5a6; }
@@ -638,7 +643,6 @@ button.online-choice:active,.online-choice.picked { transform:scale(.98); border
 .duo-brand small { font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--mist); padding:4px 9px; border:1px solid #ffffff26; border-radius:999px; }
 #duo .iconbtn { color:var(--moon); }
 .duo-stage { position:relative; width:100%; height:min(44vh,92vw); min-height:250px; flex:none; }
-#duoSpark { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 #duoFx { position:absolute; left:-18px; top:-12%; width:calc(100% + 36px); height:114%; pointer-events:none; }
 .duo-heart { position:absolute; left:0; top:0; transform-origin:50% 50%; mix-blend-mode:screen; will-change:transform; transition:opacity .9s, filter .9s; }
 .duo-heart.waiting { opacity:.3; filter:saturate(.35); }

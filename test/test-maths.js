@@ -142,11 +142,13 @@ function train(bpm, seconds, offsetMs = 0, jitter = 15) {
 // use their own, then the sequence carries on as before)
 const seedBefore = seed;
 {
-  // steady hearts at the same rate: no breathing to match, so only the small
-  // similar-rate bonus counts (it can never reach sync on its own)
+  // steady hearts at the same rate: no breathing to match, so nothing counts
+  // (the similar-rate bonus is off by default); with ?wRate=0.1 it gives 10%
   const A = train(70, 45), B = train(70, 45, 200);
   const r = computeBond(A, B, { mode: 'classic' });
-  check('classic: same rate, no breathing: only the small rate bonus', r.raw <= 0.1 + 1e-9 && r.raw > 0.09, `raw=${r.raw.toFixed(3)} rate=${r.rate.toFixed(2)} PLV=${r.PLV?.toFixed(2)}`);
+  check('classic: same rate, no breathing: no free points', r.raw === 0, `raw=${r.raw.toFixed(3)} rate=${r.rate.toFixed(2)} PLV=${r.PLV?.toFixed(2)}`);
+  const r1 = computeBond(A, B, { mode: 'classic', wRate: 0.1 });
+  check('classic: wRate=0.1 gives only the small rate bonus', r1.raw <= 0.1 + 1e-9 && r1.raw > 0.09, `raw=${r1.raw.toFixed(3)}`);
 }
 {
   const A = train(70, 45), B = train(85, 45);
@@ -180,8 +182,8 @@ function breathing(base, amp, periodS, phase0, seconds, jitter = 15) {
   const r = computeBond(A, B, { mode: 'classic' });
   check('classic: breathing together, 35 bpm apart: still reaches 0.9', r.raw >= 0.9, `raw=${r.raw.toFixed(3)} rate=${r.rate.toFixed(2)} C=${r.C?.toFixed(2)}`);
   const A2 = breathing(70, 5, 10, 0, 45), B2 = breathing(72, 5, 10, 0, 45);
-  const r2 = computeBond(A2, B2, { mode: 'classic' });
-  check('classic: similar rates add a little', r2.raw > r.raw && r2.raw - r.raw <= 0.1, `2 bpm apart ${r2.raw.toFixed(3)} vs 35 bpm apart ${r.raw.toFixed(3)}`);
+  const r2 = computeBond(A2, B2, { mode: 'classic', wRate: 0.1 }), rw = computeBond(A, B, { mode: 'classic', wRate: 0.1 });
+  check('classic: with wRate, similar rates add a little', r2.raw > rw.raw && r2.raw - rw.raw <= 0.1, `2 bpm apart ${r2.raw.toFixed(3)} vs 35 bpm apart ${rw.raw.toFixed(3)}`);
 }
 {
   // same breathing, but B's heart reacts 1.2 s later than A's (a 10 s breath):
