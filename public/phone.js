@@ -201,9 +201,7 @@
     diag.lastBeatAt = beat.t;
     $('heart').classList.add('beat'); $('lens').classList.add('beat');
     setTimeout(() => { $('heart').classList.remove('beat'); $('lens').classList.remove('beat'); }, 120);
-    if (beat.bpm) {
-      net.send({ type: 'beat', t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality });
-    }
+    net.send({ type: 'beat', t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality });
     render();
   }
 

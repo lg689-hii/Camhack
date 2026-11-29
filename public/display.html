@@ -4,162 +4,124 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Heart Sync</title>
-<style>
-  html, body { margin: 0; height: 100%; }
-  body { font-family: system-ui, sans-serif; background: #0d0d12; color: #eee; overflow: hidden; }
-  .stage { height: 100%; display: grid; grid-template-columns: 1fr 1.2fr 1fr; align-items: center; text-align: center; }
-  .side { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-  .heart { width: 220px; height: 220px; transition: transform 0.09s ease-out; filter: drop-shadow(0 0 0 rgba(224,36,94,0)); }
-  .heart.beat { transform: scale(1.22); filter: drop-shadow(0 0 30px rgba(224,36,94,0.8)); }
-  .heart.idle path { fill: #333; }
-  .bpm { font-size: 56px; font-weight: 700; }
-  .status { font-size: 18px; opacity: 0.7; min-height: 1.3em; }
-  .qr { width: 160px; height: 160px; background: #fff; padding: 6px; border-radius: 8px; }
-  .qr.hidden { display: none; }
-  .qr svg { width: 100%; height: 100%; display: block; }
-  .label { font-size: 22px; letter-spacing: 3px; opacity: 0.6; }
-  .center { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-
-  /* the bond number sits inside a circle that breathes with the guide */
-  .orb { position: relative; width: 260px; height: 260px; display: flex; align-items: center; justify-content: center; }
-  #breathring { position: absolute; inset: 0; border-radius: 50%; border: 3px solid #7cc4ff;
-                background: radial-gradient(circle, rgba(124,196,255,0.14), rgba(124,196,255,0) 70%);
-                transform: scale(0.62); opacity: 0; transition: opacity 0.6s; }
-  #breathring.on { opacity: 1; }
-  .bondpct { position: relative; font-size: 84px; font-weight: 800; }
-  #breathtext { font-size: 26px; color: #7cc4ff; min-height: 1.3em; letter-spacing: 1px; }
-
-  .side { transition: transform 1.2s ease-out; }
-  .side.left { transform: translateX(calc(var(--pull, 0) * 9vw)); }
-  .side.right { transform: translateX(calc(var(--pull, 0) * -9vw)); }
-
-  /* the three steps of a round */
-  #steps { list-style: none; margin: 0; padding: 0; display: flex; gap: 10px; font-size: 16px; }
-  #steps li { padding: 6px 12px; border-radius: 16px; background: #1c1c25; color: #777; transition: background 0.4s, color 0.4s; }
-  #steps li.now { background: #233246; color: #cfe8ff; }
-  #steps li.done { background: #1d3a2b; color: #7be0a6; }
-  #steps li.done::before { content: '✓ '; }
-
-  #coach { font-size: 24px; min-height: 2.6em; max-width: 34ch; line-height: 1.3; }
-  #coach small { display: block; font-size: 16px; opacity: 0.65; margin-top: 4px; }
-
-  /* tuning in: fills during the first seconds of breathing together */
-  #warm { width: 70%; height: 6px; background: #222; border-radius: 3px; overflow: hidden; visibility: hidden; }
-  #warm.on { visibility: visible; }
-  #warmfill { height: 100%; width: 0; background: #7cc4ff; transition: width 0.4s; }
-
-  /* one meter, with milestones */
-  .meter { position: relative; width: 80%; padding-bottom: 22px; }
-  .bar { width: 100%; height: 18px; background: #222; border-radius: 9px; overflow: hidden; }
-  .fill { height: 100%; width: 0%; background: linear-gradient(90deg, #7c4dff, #e0245e); transition: width 0.4s; }
-  .tick { position: absolute; top: 0; height: 18px; border-left: 2px solid rgba(255,255,255,0.25); }
-  .tick span { position: absolute; top: 22px; transform: translateX(-50%); font-size: 12px; opacity: 0.55; white-space: nowrap; }
-  .tick.reached { border-color: rgba(255,255,255,0.7); }
-  .tick.reached span { opacity: 1; color: #fff; }
-  #milestone { font-size: 30px; font-weight: 700; color: #fff; min-height: 1.3em; opacity: 0; transition: opacity 0.5s; }
-  #milestone.on { opacity: 1; }
-
-  /* each person's last breaths: green = the heart followed that breath */
-  .dots { display: flex; gap: 8px; min-height: 18px; }
-  .dots i { width: 14px; height: 14px; border-radius: 50%; background: #333; display: block; }
-  .dots i.good { background: #4cd18a; box-shadow: 0 0 10px rgba(76,209,138,0.7); }
-  .dots i.miss { background: #555; }
-  .pop { font-size: 20px; color: #7be0a6; min-height: 1.3em; opacity: 0; transition: opacity 0.4s; }
-  .pop.on { opacity: 1; }
-
-  .parts { width: 80%; display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; font-size: 14px; opacity: 0.75; }
-  .parts .bar { width: 100%; height: 8px; }
-  .parts .fill { background: #888; }
-  .parts .fill.breath { background: #7cc4ff; }
-  .parts.hidden { display: none; }
-  .debug { font-family: ui-monospace, monospace; font-size: 13px; opacity: 0.5; white-space: pre; min-height: 3em; }
-  .debug.hidden { display: none; }
-  /* bottom panel: the TEMPO part of the bond, shown as pictures.
-     Rate match = are the hearts the same speed? Phase lock = do the beats land at the same moment? */
-  #rhythm { position: fixed; left: 0; right: 0; bottom: 0; height: 150px; display: none; grid-template-columns: 2.2fr 1.3fr 1fr; gap: 28px;
-            padding: 10px 40px 14px; background: linear-gradient(180deg, rgba(13,13,18,0), #15151d 30%); align-items: end; }
-  body.rhythm #rhythm { display: grid; }
-  body.rhythm .stage { height: calc(100% - 150px); }
-  .rcol { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  .rtitle { font-size: 13px; letter-spacing: 2px; opacity: 0.75; display: flex; justify-content: space-between; gap: 10px; }
-  .rtitle b { font-weight: 700; letter-spacing: 0; opacity: 1; }
-  .rsub { font-size: 13px; opacity: 0.55; }
-  #rhythm canvas { width: 100%; display: block; }
-  #lanes { height: 82px; }
-  #rate { height: 82px; }
-  #dial { height: 100px; }
-  #hint { position: fixed; bottom: 10px; left: 0; right: 0; text-align: center; font-size: 13px; opacity: 0.35; }
-  #flood { position: fixed; inset: 0; background: #d0103a; opacity: 0; pointer-events: none; transition: opacity 1.2s;
-           display: flex; align-items: center; justify-content: center; font-size: 120px; font-weight: 900; color: #fff; }
-  #flood.on { opacity: 0.92; }
-</style>
-<link rel="stylesheet" href="meditation.css">
+<link rel="stylesheet" href="display.css">
 </head>
-<body class="studio">
-<header class="topbar"><a class="brand" href="/display"><i class="brandmark" aria-hidden="true">◉</i> Heart Sync</a><nav><a aria-current="page" href="/display">Meditation</a><a href="/lab">Pulse lab</a></nav></header>
-<main class="studio-main"><div class="session-heading"><div><div class="kicker"><i></i> Guided practice</div><h1>Heart meditation</h1></div><a id="demo" class="demo" href="?sim=1">▷ &nbsp; Try demo</a></div>
-<div class="workspace"><section class="visual-card"><header class="panel-head"><h2>Heart space</h2><span class="mode" id="sessionMode">Live session</span></header><div class="sky"><div class="stars" aria-hidden="true"></div><div class="stage"><div class="side left">
-  <div class="heart-orbit"><div class="heart idle" id="heartA" aria-hidden="true"><img class="heart-art" src="heart-filament.webp" alt=""></div></div>
-  <div class="label">Heart A</div><div class="reading"><span class="bpm" id="bpmA">--</span> <small>BPM</small></div>
-  <div class="status" id="statusA">Scan to join</div>
-  <div class="dots" id="dotsA" aria-label="Recent breaths"></div><div class="pop" id="popA">Nice breath</div>
-</div><div class="side right">
-  <div class="heart-orbit"><div class="heart idle" id="heartB" aria-hidden="true"><img class="heart-art" src="heart-filament.webp" alt=""></div></div>
-  <div class="label">Heart B</div><div class="reading"><span class="bpm" id="bpmB">--</span> <small>BPM</small></div>
-  <div class="status" id="statusB">Scan to join</div>
-  <div class="dots" id="dotsB" aria-label="Recent breaths"></div><div class="pop" id="popB">Nice breath</div>
-</div></div></div>
-<div class="appearance"><h2>Appearance</h2><div class="appearance-controls">
-  <fieldset><legend>Heart style</legend><div class="choices">
-    <button type="button" data-style="filament"><span aria-hidden="true">◎</span> Filament</button>
-    <button type="button" data-style="crystal"><span aria-hidden="true">◇</span> Crystal</button>
-  </div></fieldset>
-  <fieldset><legend>Heart colour</legend><div class="swatches">
-    <button type="button" data-colour="amber" aria-label="Amber" title="Amber" style="--swatch:#efad67"></button>
-    <button type="button" data-colour="rose" aria-label="Rose" title="Rose" style="--swatch:#e58ea0"></button>
-    <button type="button" data-colour="lilac" aria-label="Lilac" title="Lilac" style="--swatch:#b59ae5"></button>
-    <button type="button" data-colour="aqua" aria-label="Aqua" title="Aqua" style="--swatch:#87c9d1"></button>
-    <button type="button" data-colour="sage" aria-label="Sage" title="Sage" style="--swatch:#9ec6a1"></button>
-  </div></fieldset>
-</div></div></section>
-<aside class="guide-card"><div class="panel-head"><h2>Session guide</h2><span aria-hidden="true" class="guide-icon">◌</span></div>
-<div class="center">    <ol id="steps">
-      <li id="step1">1 · Fingers on</li>
-      <li id="step2">2 · Breathe together</li>
-      <li id="step3">3 · In sync</li>
-    </ol>
-    <div class="orb" aria-label="Heart synchrony"><div id="breathring"></div><span class="orb-label">Synchrony</span><div class="bondpct" id="bond">0%</div></div>
-    <div id="breathtext"></div>
-    <div id="warm"><div id="warmfill"></div></div>
-    <div id="coach"></div>
-    <div class="meter" id="meter"><div class="bar"><div class="fill" id="fill"></div></div></div>
-    <div id="milestone"></div>
-    <div class="parts hidden" id="parts">
-      <span>tempo</span><div class="bar"><div class="fill" id="fillTempo"></div></div>
-      <span>breath</span><div class="bar"><div class="fill breath" id="fillBreath"></div></div>
+<body class="projector">
+<header class="projector-header">
+  <div class="projector-title">
+    <h1>Heart Sync</h1>
+    <span id="sessionMode">Live session</span>
+  </div>
+  <div class="projector-actions">
+    <a id="demo" href="?sim=1">Simulated preview</a>
+    <button type="button" id="presenterToggle" aria-expanded="false" aria-controls="presenter">Presenter</button>
+    <button type="button" id="fullscreen" aria-label="Fullscreen" title="Fullscreen (F)">⛶</button>
+  </div>
+</header>
+
+<main class="projector-main">
+  <nav id="previewScenes" aria-label="Simulated preview scenes" hidden>
+    <button type="button" data-scene="waiting">Waiting</button>
+    <button type="button" data-scene="first">First beats</button>
+    <button type="button" data-scene="reveal">Full reveal</button>
+    <button type="button" id="dropSignal" aria-pressed="false">Drop B signal</button>
+  </nav>
+  <section class="arena" aria-label="Heartbeats and filaments">
+    <canvas id="filaments" aria-hidden="true"></canvas>
+    <div class="player player-a">
+      <div class="player-name">Player A</div>
+      <div class="heart" id="heartA" aria-hidden="true"><img class="heart-art" src="heart-filament.webp" alt=""></div>
     </div>
-    <div class="debug hidden" id="debug"></div>
-</div><div class="join-row"><a class="join" href="phone?p=A"><div class="qr" id="qrA" aria-label="QR code for heart A"></div><span>Join as A ↗</span></a><a class="join" href="phone?p=B"><div class="qr" id="qrB" aria-label="QR code for heart B"></div><span>Join as B ↗</span></a></div><div class="session-actions"><button id="guideToggle">Breathing guide</button><button id="soundToggle">Heartbeat audio</button></div></aside></div>
-<div id="rhythm" aria-label="How the heart rhythms compare">
-  <div class="rcol">
-    <div class="rtitle"><span>BEATS, LAST 6 SECONDS</span><span class="rsub">green line = both beat together</span></div>
-    <canvas id="lanes"></canvas>
+    <div class="player player-b">
+      <div class="player-name">Player B</div>
+      <div class="heart" id="heartB" aria-hidden="true"><img class="heart-art" src="heart-filament.webp" alt=""></div>
+    </div>
+    <div class="bond"><span>Bond</span> <b id="bond">0%</b></div>
+    <div id="flood" role="status" hidden>IN SYNC</div>
+  </section>
+
+  <section class="understage" aria-label="Join and breathe">
+    <div class="player-info info-a">
+      <a class="join" id="joinA" href="/phone?p=A"><span class="qr" id="qrA" aria-hidden="true"></span><span>Join as A</span></a>
+      <div class="reading" id="readingA" hidden><b id="bpmA"></b> BPM</div>
+      <div class="status" id="statusA" hidden></div>
+      <div class="dots" id="dotsA" aria-label="Recent breaths"></div>
+    </div>
+    <div class="instruction">
+      <p id="instruction"></p>
+      <div class="breath-cue" id="breathCue" hidden>
+        <div id="breathring" aria-hidden="true"></div>
+        <div id="breathtext"></div>
+      </div>
+    </div>
+    <div class="player-info info-b">
+      <a class="join" id="joinB" href="/phone?p=B"><span class="qr" id="qrB" aria-hidden="true"></span><span>Join as B</span></a>
+      <div class="reading" id="readingB" hidden><b id="bpmB"></b> BPM</div>
+      <div class="status" id="statusB" hidden></div>
+      <div class="dots" id="dotsB" aria-label="Recent breaths"></div>
+    </div>
+  </section>
+</main>
+
+<aside id="presenter" aria-label="Presenter controls" hidden>
+  <header class="presenter-head">
+    <h2>Presenter</h2>
+    <button type="button" id="presenterClose" aria-label="Close presenter">×</button>
+  </header>
+  <div class="session-actions">
+    <button type="button" id="guideToggle">Breathing guide</button>
+    <button type="button" id="soundToggle">Heartbeat audio</button>
+    <button type="button" id="rhythmToggle" aria-pressed="true" aria-controls="rhythm">Rhythm graphs</button>
+    <button type="button" id="debugToggle" aria-pressed="true" aria-controls="diagnostics">Debug</button>
+    <a href="/lab">Pulse lab ↗</a>
   </div>
-  <div class="rcol">
-    <div class="rtitle"><span>SAME SPEED?</span><b id="rateVal">–</b></div>
-    <canvas id="rate"></canvas>
-  </div>
-  <div class="rcol">
-    <div class="rtitle"><span>IN STEP?</span><b id="phaseVal">–</b></div>
-    <canvas id="dial"></canvas>
-  </div>
-</div>
-</main><div id="flood">IN SYNC</div>
-<div id="hint" style="display:none">G breathing guide · [ ] slower/faster · M sound · R reset · N mark round · T rhythm panel · D debug · F fullscreen</div>
+  <p id="coach"></p>
+  <section class="appearance">
+    <h3>Appearance</h3>
+    <div class="appearance-controls">
+      <fieldset><legend>Heart style</legend><div class="choices">
+        <button type="button" data-style="filament">Filament</button>
+        <button type="button" data-style="crystal">Crystal</button>
+      </div></fieldset>
+      <fieldset><legend>Heart colour</legend><div class="swatches">
+        <button type="button" data-colour="amber" aria-label="Amber" title="Amber" style="--swatch:#efad67"></button>
+        <button type="button" data-colour="rose" aria-label="Rose" title="Rose" style="--swatch:#e58ea0"></button>
+        <button type="button" data-colour="lilac" aria-label="Lilac" title="Lilac" style="--swatch:#b59ae5"></button>
+        <button type="button" data-colour="aqua" aria-label="Aqua" title="Aqua" style="--swatch:#87c9d1"></button>
+        <button type="button" data-colour="sage" aria-label="Sage" title="Sage" style="--swatch:#9ec6a1"></button>
+      </div></fieldset>
+    </div>
+  </section>
+  <section id="rhythm" aria-label="How the heart rhythms compare">
+    <div class="rcol">
+      <div class="rtitle"><span>Beats, last 6 seconds</span><span class="rsub">Green lines mark beats within 80 ms</span></div>
+      <canvas id="lanes"></canvas>
+    </div>
+    <div class="rcol">
+      <div class="rtitle"><span>Same speed?</span><b id="rateVal">–</b></div>
+      <canvas id="rate"></canvas>
+    </div>
+    <div class="rcol">
+      <div class="rtitle"><span>In step?</span><b id="phaseVal">–</b></div>
+      <canvas id="dial"></canvas>
+    </div>
+  </section>
+  <section id="diagnostics" aria-label="Scoring diagnostics">
+    <div class="parts">
+      <span>Tempo</span><meter id="fillTempo" min="0" max="1" value="0"></meter>
+      <span>Breath</span><meter id="fillBreath" min="0" max="1" value="0"></meter>
+    </div>
+    <pre id="debug"></pre>
+  </section>
+  <p class="shortcuts">P presenter · G breathing guide · [ ] guide speed · M audio · R reset bond · N new round · T graphs · D debug · F fullscreen</p>
+</aside>
+<output id="hint" hidden></output>
+
 <script src="vendor/qrcode.js"></script>
 <script src="bond.js"></script>
 <script src="net.js"></script>
 <script src="appearance.js"></script>
+<script src="filaments.js"></script>
 <script src="display.js"></script>
 </body>
 </html>

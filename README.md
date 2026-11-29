@@ -38,8 +38,8 @@ Leave it running and press Ctrl+C to stop. Recordings go to `recordings/`.
 1. Open the big screen (`…/display`). The QR codes point to whatever address it was opened on.
 2. Each person scans their QR code (A or B), presses **Start** and covers the **back camera and torch** with a fingertip, pressing lightly and holding still.
 3. No torch (likely on iPhone)? Tap **"No torch? Use front camera + screen light"** and cover the front camera instead. Weak signal on a phone with several rear lenses? Tap **"Switch camera"** until you're on the lens next to the torch.
-4. The big screen walks you through three steps: **1 · Fingers on**, **2 · Breathe together**, **3 · In sync**. Once both hearts are beating for 3 s, the breathing guide starts by itself. Breathe in as the circle grows and out as it shrinks.
-5. After the first ~10 s ("Tuning in…"), you get feedback on every breath. A **green dot** under your heart (and on your phone) means your heart rate followed that breath. The line under the circle says what to do next, or why the bond isn't moving. The meter has milestones (closer, halfway, almost, in sync), and the hearts move towards each other as the bond grows.
+4. Each heart lights up on its first detected beat. A ripple travels along that player's filament, which also swells or settles as their heart rate changes. Once both hearts are beating for 3 s, the blue breathing cue starts. Breathe in as the circle grows and out as it shrinks.
+5. More of the connection lights up as the bond grows. A **green dot** under your heart and on your phone means your heart rate followed a breath. At a win, the full connection lights up before "IN SYNC" appears. Open **Presenter** for coaching, scoring diagnostics, rhythm graphs, and appearance controls.
 
 The phone page first shows how to hold the finger. Then it shows the live camera view in a circle: it should glow evenly red when the finger is right. The ring around it fills blue while the pulse is being found, then turns green (good signal) or amber (unsteady). Below that are tips for what's wrong, worked out from what the camera sees: lens only partly covered, too dark (pressing too hard, or no light), too bright, finger moving, pulse too faint, cold fingers. A live waveform with beat markers sits underneath, and "Technical details" has the debug numbers.
 
@@ -52,13 +52,14 @@ The phone page first shows how to hold the finger. Then it shows the live camera
 | **M** | heartbeat sound on/off (A on the left speaker, B on the right) |
 | **R** | reset the bond to 0 |
 | **N** | start a new round: resets the bond and marks the recording |
-| **T** | show/hide the rhythm panel at the bottom (beats timeline, speed ruler, phase dial) |
-| **D** | show/hide the debug numbers (hidden by default, or `?debug=1`) |
+| **P** | show/hide Presenter |
+| **T** | open or toggle the rhythm graphs in Presenter (beats timeline, speed ruler, phase dial) |
+| **D** | open or toggle the debug numbers in Presenter (also `?debug=1`) |
 | **F** | fullscreen |
 
-## The rhythm panel (bottom of the big screen)
+## Rhythm graphs (Presenter)
 
-It pictures the **tempo** half of the bond, once both hearts are beating:
+The graphs picture the **tempo** half of the bond:
 - **Beats, last 6 seconds:** A's and B's beats on one timeline. Even spacing on both rows means a steady rate, and a green line joins two beats that land within 80 ms of each other.
 - **Same speed?** Both heart rates on one ruler. The percentage is the rate match R; the gap turns greener as they get closer.
 - **In step?** One lap of the dial is one of A's heartbeats, and A beats at the top. Each dot is one of B's last 10 beats, placed where A was in its lap at that moment. Dots bunched in one place mean the hearts are locked in step (phase lock PLV, the percentage and the arrow's length). Dots spread all round mean they're drifting.
@@ -81,7 +82,7 @@ npm run replay -- recordings/<file>.jsonl --round=2 --loop # play a session back
 
 ## Test without phones
 
-- `…/display?sim=1` fakes two hearts 14 bpm apart, each breathing on its own. Press **G** and they gradually follow the guide, and the bond climbs.
+- `…/display?sim=1` opens the simulated preview. **Waiting** freezes both hearts. **First beats** starts A, then B a few seconds later. **Full reveal** gives both players the same rises and falls in heart rate, with resting rates 15 BPM apart, and runs the regular bond meter. **Drop B signal** and **Restore B signal** let you inspect signal loss and recovery. The preview runs in its own tab without connecting to the live session.
 - `npm run sim -- A 64` and `npm run sim -- B 78`, in two terminals, run fake phones against a real display. They follow the guide too.
 - `npm test` runs the maths tests on synthetic pulse signals and beat trains.
 

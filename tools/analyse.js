@@ -57,7 +57,7 @@ rounds.forEach((round, i) => {
   if (flags.round !== undefined && Number(flags.round) !== i) return;
   const recorded = { A: [], B: [] }, samples = { A: [], B: [] };
   for (const e of round.entries) {
-    if (e.type === 'beat' && recorded[e.player]) recorded[e.player].push({ t: e.t, bpm: e.bpm, quality: e.quality });
+    if (e.type === 'beat' && e.bpm !== null && recorded[e.player]) recorded[e.player].push({ t: e.t, bpm: e.bpm, quality: e.quality });
     if (e.type === 'samples' && samples[e.player]) samples[e.player].push(...e.data);
   }
   const redet = { A: redetect(samples.A), B: redetect(samples.B) };

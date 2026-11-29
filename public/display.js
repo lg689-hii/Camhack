@@ -1,14 +1,16 @@
 // display.js — the big screen: two hearts pumping on real beats, and the bond.
 //
 // URL options (all optional), e.g. display.html?sim=1&sigma=6&cFull=0.8
-//   sim=1         two fake players (no phones). Press G and watch them sync.
+//   sim=1         isolated waiting, first beats and full reveal scenes
+//   scene=first|reveal   open a simulated scene directly
 //   guide=6       start with the breathing guide on, at 6 breaths/min
 //   sigma, wR, wP, cFull, minWobble, window (s), breath=0    bond maths, see bond.js
 //   rate, on, off, fade                                      meter behaviour, see bond.js
 //   minCorr, minSwing   when one breath counts as "followed" (the green dots)
 //   autoguide=0   don't start the breathing guide by itself when both fingers are on
-//   debug=1       show the numbers (also key D)
-//   rhythm=0      hide the bottom panel that pictures rate match and phase lock (also key T)
+//   presenter=1   open presenter controls (also P)
+//   debug=1       open presenter with debug numbers (also D)
+//   rhythm=0      hide rhythm graphs in presenter controls (also T)
 //
 // Keys: G guide on/off · [ ] guide slower/faster · M sound · R reset bond · T rhythm panel
 //       N mark a new round in the recording · D debug · F fullscreen
@@ -17,6 +19,10 @@
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
   const sim = !!params.get('sim');
+  const players = ['A', 'B'];
+  const freshPlayer = () => ({ bpm: null, quality: 0, finger: false, present: false, lastBeat: -Infinity, lastScoredBeat: -Infinity });
+  const visual = new FilamentView($('filaments'), { A: $('heartA'), B: $('heartB') });
+  const revealDelay = 1750;
 
   // ---- bond settings from the URL, so it can be tuned on the day without editing code
   const opts = {};
@@ -27,14 +33,13 @@
   if (params.get('breath') === '0') opts.useBreath = false;
   const meter = new Bond.BondMeter(opts);
 
-  const P = {
-    A: { bpm: null, quality: 0, finger: false, present: false, lastBeat: -1e9 },
-    B: { bpm: null, quality: 0, finger: false, present: false, lastBeat: -1e9 },
-  };
+  const P = { A: freshPlayer(), B: freshPlayer() };
   let guide = { on: false, rate: Number(params.get('guide')) || 6, t0: 0 };
-  let wasFlooded = false;
+  let wonAt = null;
   let round = 0;
-  let showDebug = params.get('debug') === '1';
+  let presenterOpen = params.get('presenter') === '1' || params.get('debug') === '1';
+  let showDebug = params.get('debug') !== '0';
+  let showRhythm = params.get('rhythm') !== '0';
   const followOpts = {};
   for (const k of ['minCorr', 'minSwing']) if (params.has(k)) followOpts[k] = Number(params.get(k));
   const autoGuide = params.get('autoguide') !== '0';
@@ -48,30 +53,17 @@
   let lastTogether = 0;               // how many of the last breaths both followed
   let lastResult = { A: null, B: null };
 
-  // milestones on the meter
-  const MILESTONES = [[0.25, 'closer'], [0.5, 'halfway'], [0.75, 'almost']];
-  const reached = new Set();
-  const meterEl = $('meter');
-  for (const [v, name] of MILESTONES.concat([[meter.on, 'in sync']])) {
-    const t = document.createElement('div');
-    t.className = 'tick'; t.style.left = (v * 100) + '%'; t.dataset.v = v;
-    t.innerHTML = `<span>${name}</span>`;
-    meterEl.appendChild(t);
-  }
-  $('debug').classList.toggle('hidden', !showDebug);
-  $('parts').classList.toggle('hidden', !showDebug);
-  $('hint').style.display = showDebug ? '' : 'none';
-
   // Net gives us a clock synced to the server, so beat times from both
   // phones (already converted to server time) are directly comparable
   let sentInitialGuide = false;
   // QR codes that open the phone page on this same address
   // (made in the browser, so it works on Cloudflare and locally alike)
-  for (const k of ['A', 'B']) {
+  for (const k of players) {
+    if (sim) continue;
     const q = qrcode(0, 'M');
     q.addData(`${location.origin}/phone?p=${k}`);
     q.make();
-    $('qr' + k).innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+    $('qr' + k).innerHTML = q.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
   }
 
   // A preview uses its own clock and cannot change a paired session.
@@ -81,42 +73,56 @@
 
   function onMessage(m) {
     if (m.type === 'presence') {
-      if (!sim) { P.A.present = m.A; P.B.present = m.B; }
-      render(); return;
+      for (const k of players) {
+        if (P[k].present && !m[k]) {
+          visual.stop(k);
+          P[k].finger = false;
+        }
+        P[k].present = m[k];
+      }
+    } else if (m.type === 'guide') {
+      if (m.t0 !== guide.t0 || m.on !== guide.on) evalCycle = null;
+      guide = m;
+    } else if (players.includes(m.player)) {
+      const p = P[m.player];
+      if (m.type === 'status') {
+        if (p.finger && !m.finger) visual.stop(m.player);
+        p.finger = m.finger;
+        p.quality = m.quality;
+        if (m.bpm) p.bpm = m.bpm;
+      } else if (m.type === 'beat') {
+        onBeat(m.player, m.t, m.bpm, m.quality);
+        return;
+      }
     }
-    if (m.type === 'guide') { if (m.t0 !== guide.t0 || m.on !== guide.on) evalCycle = null; guide = m; return; }
-    const p = P[m.player];
-    if (!p || sim) return;
-    if (m.type === 'status') {
-      p.finger = m.finger; p.quality = m.quality; if (m.bpm) p.bpm = m.bpm;
-      render();
-    }
-    if (m.type === 'beat') onBeat(m.player, m.t, m.bpm, m.quality);
-  }
-
-  function onBeat(who, t, bpm, quality) {
-    const p = P[who];
-    p.bpm = bpm; p.quality = quality; p.lastBeat = performance.now();
-    pulse(who);
-    thump(who === 'A' ? -0.7 : 0.7);
-    meter.beat(who, t);
     render();
   }
 
-  function pulse(who) {
-    const h = $('heart' + who);
-    h.classList.remove('idle');
-    h.classList.add('beat');
-    setTimeout(() => h.classList.remove('beat'), 140);
+  function onBeat(who, t, bpm, quality) {
+    if (!Number.isFinite(t)) return;
+    const p = P[who];
+    p.finger = true;
+    p.lastBeat = performance.now();
+    p.bpm = bpm;
+    p.quality = quality;
+    visual.beat(who, t);
+    thump(who === 'A' ? -0.7 : 0.7);
+    // The first detections light the strand before enough intervals exist
+    // for BPM. Those detections were never inputs to the bond calculation.
+    if (bpm !== null) {
+      p.lastScoredBeat = p.lastBeat;
+      meter.beat(who, t);
+    }
+    render();
   }
 
-  const live = (k) => performance.now() - P[k].lastBeat < 3000;
+  const live = k => performance.now() - P[k].lastBeat < 3000;
+  const visiblePulse = k => live(k) && P[k].finger && P[k].present;
 
-  // if either heart goes quiet (finger lifted), the bond fades
   setInterval(() => {
-    for (const k of ['A', 'B']) if (!live(k)) $('heart' + k).classList.add('idle');
-    meter.tick(live('A'), live('B'));
-    const both = live('A') && live('B');
+    const now = performance.now();
+    meter.tick(now - P.A.lastScoredBeat < 3000, now - P.B.lastScoredBeat < 3000);
+    const both = visiblePulse('A') && visiblePulse('B');
     bothLiveSince = both ? (bothLiveSince ?? performance.now()) : null;
     // start the guide by itself once both hearts have been steady for 3 s
     if (autoGuide && !guide.on && !guideTurnedOff && both && performance.now() - bothLiveSince > 3000) setGuide(true, guide.rate);
@@ -142,24 +148,16 @@
       if (r) {
         breaths[k].push(r.good);
         if (breaths[k].length > 6) breaths[k].shift();
-        if (r.good) popUp(k);
       }
       lastResult[k] = r ? r.good : null;
     }
     if (res.A && res.B && res.A.good && res.B.good) { lastTogether++; if (soundOn) ding(); } else lastTogether = 0;
     evalCycle++;
   }
-  function popUp(k) {
-    const el = $('pop' + k);
-    el.textContent = '✓ nice breath';
-    el.classList.add('on');
-    setTimeout(() => el.classList.remove('on'), 2200);
-  }
+  const bondPercent = () => Math.round(Math.max(0, Math.min(1, meter.bond)) * 100);
 
-  // what to tell the players right now: one line for the big screen and one
-  // for each phone. Also says WHY the bond isn't moving.
+  // Coaching and score context for the phones and presenter.
   function coach() {
-    const pct = Math.round(Math.max(0, Math.min(1, meter.bond)) * 100);
     const L = meter.last;
     const lv = { A: live('A'), B: live('B') };
     const per = { A: '', B: '' };
@@ -217,13 +215,13 @@
           'Breathe with the circle, slow and deep';
       }
     }
-    return { stage, main, sub, per, pct };
+    return { stage, main, sub, per };
   }
 
   let lastCoachSent = '', lastCoachAt = 0;
   function sendCoach() {
     const c = coach();
-    const msg = { type: 'coach', bond: c.pct, stage: c.stage, flooded: meter.flooded,
+    const msg = { type: 'coach', bond: bondPercent(), stage: c.stage, flooded: meter.flooded,
       A: { text: c.per.A, breaths: breaths.A }, B: { text: c.per.B, breaths: breaths.B } };
     const s = JSON.stringify(msg);
     if (s === lastCoachSent && performance.now() - lastCoachAt < 2000) return;
@@ -232,65 +230,61 @@
   }
 
   function render() {
+    for (const k of players) {
+      const p = P[k];
+      const pulse = visiblePulse(k);
+      $('reading' + k).hidden = !pulse || !p.bpm;
+      $('bpm' + k).textContent = p.bpm ? Math.round(p.bpm) : '';
+      $('join' + k).hidden = sim || p.present;
+      $('status' + k).hidden = !p.present;
+      $('status' + k).textContent = !p.finger ? 'Touch the camera lens' :
+        !pulse ? 'Finding your pulse…' : p.bpm && p.quality < .4 ? 'Hold still' : '';
+      $('dots' + k).innerHTML = breaths[k].map(g => `<i class="${g ? 'good' : 'miss'}"></i>`).join('');
+    }
+    const joined = P.A.present && P.B.present;
+    const both = visiblePulse('A') && visiblePulse('B');
+    const cue = both && guide.on;
+    $('breathCue').hidden = !cue;
+    $('instruction').hidden = cue;
+    $('instruction').textContent = !joined ?
+      (sim ? (P.A.present ? 'Waiting for Player B' : 'Waiting for two players') : 'Scan one code per player') :
+      !both ? 'Rest a fingertip on the camera' : !meter.flooded ? 'Breathe together' : '';
+    document.querySelector('.understage').classList.toggle('has-joins', !sim && !joined);
+
+    if (meter.flooded && wonAt === null) {
+      wonAt = performance.now();
+      chime();
+    } else if (!meter.flooded) {
+      wonAt = null;
+    }
+    document.body.classList.toggle('has-win', meter.flooded);
+    $('bond').textContent = bondPercent() + '%';
+    if (presenterOpen) renderPresenter(both);
+  }
+
+  function renderPresenter(both) {
     $('guideToggle').setAttribute('aria-pressed', guide.on);
     $('soundToggle').setAttribute('aria-pressed', soundOn);
-    for (const k of ['A', 'B']) {
-      const p = P[k];
-      $('bpm' + k).textContent = live(k) && p.bpm ? Math.round(p.bpm) : '--';
-      $('qr' + k).classList.toggle('hidden', p.present);
-      $('status' + k).textContent =
-        !p.present ? 'scan to join' :
-        !p.finger ? 'place finger on camera' :
-        !live(k) ? 'finding pulse…' :
-        p.quality < 0.4 ? 'hold still' : '';
-    }
     const c = coach();
-    const pct = c.pct;
-    $('bond').textContent = pct + '%';
-    $('fill').style.width = pct + '%';
-    document.documentElement.style.setProperty('--pull', Math.max(0, Math.min(1, meter.bond)).toFixed(3));
-    $('coach').innerHTML = esc(c.main) + (c.sub ? `<small>${esc(c.sub)}</small>` : '');
-    $('step1').className = c.stage >= 2 ? 'done' : 'now';
-    $('step2').className = c.stage === 3 ? 'done' : c.stage === 2 ? 'now' : '';
-    $('step3').className = c.stage === 3 ? 'done' : '';
-    const warming = c.stage === 2 && guide.on && meter.last.breath === null && (meter.last.spanMs || 0) < meter.opts.minOverlapMs;
-    $('warm').classList.toggle('on', warming);
-    $('warmfill').style.width = (Math.min(1, (meter.last.spanMs || 0) / meter.opts.minOverlapMs) * 100) + '%';
-    for (const k of ['A', 'B']) {
-      $('dots' + k).innerHTML = breaths[k].map((g) => `<i class="${g ? 'good' : 'miss'}"></i>`).join('');
-    }
-    // milestones: celebrate each one once per round
-    for (const [v, name] of MILESTONES) {
-      if (meter.bond >= v && !reached.has(v)) { reached.add(v); milestone(v === 0.25 ? 'Getting closer…' : v === 0.5 ? 'Halfway there!' : 'Almost there!'); }
-    }
-    for (const t of meterEl.querySelectorAll('.tick')) t.classList.toggle('reached', meter.bond >= Number(t.dataset.v));
+    const revealing = wonAt !== null && performance.now() - wonAt < revealDelay;
+    $('coach').innerHTML = revealing ? 'Keep breathing together' : esc(c.main) + (c.sub ? `<small>${esc(c.sub)}</small>` : '');
     const L = meter.last;
-    const both = live('A') && live('B');
-    $('fillTempo').style.width = (both && L.tempo !== null ? L.tempo * 100 : 0) + '%';
-    $('fillBreath').style.width = (both && L.breath !== null ? L.breath * 100 : 0) + '%';
-
-    const f = (x) => (x === null || x === undefined ? '-' : x.toFixed(2));
+    $('fillTempo').value = both ? L.tempo ?? 0 : 0;
+    $('fillBreath').value = both ? L.breath ?? 0 : 0;
+    const f = x => x == null ? '-' : x.toFixed(2);
     $('debug').textContent =
       `tempo ${f(L.tempo)} = rate match R ${f(L.R)} (${f(L.fA)} vs ${f(L.fB)} bpm), phase lock PLV ${f(L.PLV)}\n` +
-      `breath ${f(L.breath)} = heart-rate correlation C ${f(L.C)}   raw ${f(L.raw)}   shared ${((L.spanMs || 0) / 1000).toFixed(0)} s, wobble ${f(L.wobbleA)} / ${f(L.wobbleB)} bpm\n` +
-      `clock rtt ${net.rtt ?? '-'} ms · guide ${guide.on ? guide.rate + '/min' : 'off'} · sound ${soundOn ? 'on' : 'off'}${sim ? ' · SIM' : ''}`;
-
-    $('flood').classList.toggle('on', meter.flooded);
-    if (meter.flooded && !wasFlooded) chime();
-    wasFlooded = meter.flooded;
+      `breath ${f(L.breath)} = heart-rate correlation C ${f(L.C)} · raw ${f(L.raw)} · shared ${((L.spanMs || 0) / 1000).toFixed(0)} s · wobble ${f(L.wobbleA)} / ${f(L.wobbleB)} bpm\n` +
+      `clock RTT ${net.rtt ?? '-'} ms · guide ${guide.on ? guide.rate + '/min' : 'off'} · audio ${soundOn ? 'on' : 'off'}${sim ? ' · SIMULATED' : ''}`;
   }
 
-  function esc(t) { return String(t).replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch])); }
-  let msTimer = null;
-  function milestone(text) {
-    const el = $('milestone');
-    el.textContent = text; el.classList.add('on');
-    clearTimeout(msTimer); msTimer = setTimeout(() => el.classList.remove('on'), 2500);
-    if (soundOn) ding(660);
-  }
+  function esc(t) { return String(t).replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch])); }
+
   function resetRound() {
-    meter.reset(); wasFlooded = false; reached.clear();
+    meter.reset();
+    wonAt = null;
     breaths.A = []; breaths.B = []; lastTogether = 0; lastResult = { A: null, B: null };
+    evalCycle = null;
   }
 
   // ---- breathing guide: a circle that grows on "in" and shrinks on "out".
@@ -301,16 +295,20 @@
     guide = { on, rate, t0: net.serverNow() }; // the server echoes back its own t0
     net.send({ type: 'guide', on, rate });
   }
-  (function animateGuide() {
-    const ring = $('breathring');
-    ring.classList.toggle('on', guide.on);
-    if (guide.on) {
-      const ph = breathPhase(guide, net.serverNow());
-      ring.style.transform = `scale(${(0.62 + 0.38 * ph.size).toFixed(3)})`;
-      $('breathtext').textContent = ph.inhale ? 'breathe in…' : 'breathe out…';
-    } else $('breathtext').textContent = '';
-    requestAnimationFrame(animateGuide);
-  })();
+  requestAnimationFrame(function animate(frame) {
+    const now = net.serverNow();
+    const progress = meter.on > 0 ? Math.max(0, Math.min(1, meter.bond / meter.on)) : 0;
+    visual.draw(now, frame, progress, meter.flooded);
+    $('flood').hidden = wonAt === null || frame - wonAt < revealDelay || visual.reach < .985;
+    if (!$('breathCue').hidden) {
+      const ph = breathPhase(guide, now);
+      $('breathring').style.transform = visual.reducedMotion.matches ? '' : `scale(${(.71 + .29 * ph.size).toFixed(3)})`;
+      const text = ph.inhale ? 'Breathe in' : 'Breathe out';
+      if ($('breathtext').textContent !== text) $('breathtext').textContent = text;
+    }
+    if (presenterOpen && showRhythm) { drawLanes(now); drawRate(); drawDial(); }
+    requestAnimationFrame(animate);
+  });
 
   // ---- rhythm panel: the TEMPO half of the bond as pictures.
   //  * beat lanes: A's and B's beats on a shared timeline (spacing = speed,
@@ -319,7 +317,6 @@
   //  * phase dial: A's heartbeat is one lap of the dial (A beats at the top).
   //    Each of B's recent beats is a dot where A was in its lap at that moment.
   //    Dots bunched together = locked in step (PLV high); spread out = drifting.
-  let showRhythm = params.get('rhythm') !== '0';
   const COL = { A: '#ff4f81', B: '#b18cff', ok: '#4cd18a', grid: 'rgba(255,255,255,0.12)', text: 'rgba(255,255,255,0.6)' };
   function canvasCtx(id) {
     const c = $(id), r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
@@ -370,7 +367,7 @@
     ctx.beginPath(); ctx.moveTo(10, yR); ctx.lineTo(W - 10, yR); ctx.stroke();
     ctx.font = '12px system-ui'; ctx.fillStyle = COL.text; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     for (const b of [60, 80, 100]) ctx.fillText(b, x(b), yR + 12);
-    if (fA === null || fB === null) { $('rateVal').textContent = '–'; return; }
+    if (fA == null || fB == null) { $('rateVal').textContent = '–'; return; }
     // the gap between the two rates: green when close, fading to grey
     const R = L.R ?? 0;
     ctx.strokeStyle = `rgba(76,209,138,${0.25 + 0.75 * R})`; ctx.lineWidth = 8;
@@ -418,13 +415,6 @@
     ctx.fillText('B\'s beats', W - 2, H);
     ctx.fillStyle = COL.B; ctx.fillRect(W - 62, H - 9, 6, 6);
   }
-  (function animateRhythm() {
-    const on = showRhythm && live('A') && live('B');
-    document.body.classList.toggle('rhythm', on);
-    if (on) { const now = net.serverNow(); drawLanes(now); drawRate(); drawDial(); }
-    requestAnimationFrame(animateRhythm);
-  })();
-
   // ---- sound: a soft "lub-dub" per beat, A on the left speaker, B on the right
   let ac = null, soundOn = false;
   function ensureAudio() {
@@ -482,72 +472,127 @@
     if (soundOn) ensureAudio();
     render();
   }
+  function updatePresenter() {
+    $('presenter').hidden = !presenterOpen;
+    $('presenterToggle').setAttribute('aria-expanded', presenterOpen);
+    $('rhythm').hidden = !showRhythm;
+    $('rhythmToggle').setAttribute('aria-pressed', showRhythm);
+    $('diagnostics').hidden = !showDebug;
+    $('debugToggle').setAttribute('aria-pressed', showDebug);
+    render();
+  }
+  function togglePresenter() { presenterOpen = !presenterOpen; updatePresenter(); }
+  function toggleRhythm() { showRhythm = !showRhythm; updatePresenter(); }
+  function toggleDebug() { showDebug = !showDebug; updatePresenter(); }
+  function fullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen().catch(() => {});
+  }
+  $('presenterToggle').addEventListener('click', togglePresenter);
+  $('presenterClose').addEventListener('click', () => { togglePresenter(); $('presenterToggle').focus(); });
+  $('rhythmToggle').addEventListener('click', toggleRhythm);
+  $('debugToggle').addEventListener('click', toggleDebug);
+  $('fullscreen').addEventListener('click', fullscreen);
   $('guideToggle').addEventListener('click', toggleGuide);
   $('soundToggle').addEventListener('click', toggleSound);
-  const demoUrl = new URL(location.href);
-  if (sim) {
-    demoUrl.searchParams.delete('sim');
-    $('demo').textContent = 'Exit demo';
-    $('sessionMode').textContent = 'Demo session';
-  } else demoUrl.searchParams.set('sim', '1');
-  $('demo').href = demoUrl.href;
 
   // ---- keyboard
-  document.addEventListener('keydown', (e) => {
+  document.addEventListener('keydown', e => {
+    if (e.altKey || e.metaKey || e.ctrlKey || e.repeat) return;
     const k = e.key.toLowerCase();
-    if (k === 'g') toggleGuide();
+    if (k === 'p') togglePresenter();
+    else if (k === 'escape' && presenterOpen) { togglePresenter(); $('presenterToggle').focus(); }
+    else if (k === 'g') toggleGuide();
     else if (k === '[') setGuide(true, guide.rate - 1);
     else if (k === ']') setGuide(true, guide.rate + 1);
     else if (k === 'm') toggleSound();
     else if (k === 'r') resetRound();
-    else if (k === 'n') { round++; net.send({ type: 'mark', label: `round ${round}` }); resetRound(); flash(`round ${round}`); }
-    else if (k === 'd') { showDebug = !showDebug; $('debug').classList.toggle('hidden', !showDebug); $('parts').classList.toggle('hidden', !showDebug); $('hint').style.display = showDebug ? '' : 'none'; }
-    else if (k === 't') showRhythm = !showRhythm;
-    else if (k === 'f') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }
+    else if (k === 'n') { round++; net.send({ type: 'mark', label: `round ${round}` }); resetRound(); flash(`Round ${round}`); }
+    else if (k === 'd') {
+      if (presenterOpen) toggleDebug(); else { showDebug = presenterOpen = true; updatePresenter(); }
+    } else if (k === 't') {
+      if (presenterOpen) toggleRhythm(); else { showRhythm = presenterOpen = true; updatePresenter(); }
+    } else if (k === 'f') fullscreen();
     else return;
     render();
   });
+
+  let flashTimer;
   function flash(text) {
-    const h = $('hint'), old = h.textContent;
-    h.textContent = text; h.style.opacity = 1;
-    const shown = h.style.display;
-    h.style.display = '';
-    setTimeout(() => { h.textContent = old; h.style.opacity = ''; h.style.display = shown; }, 1500);
+    const hint = $('hint');
+    hint.textContent = text;
+    hint.hidden = false;
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => { hint.hidden = true; }, 1500);
   }
 
-  // ---- simulation mode: two fake hearts with different resting rates.
-  // Each one's heart rate wobbles with its own breathing. With the guide on,
-  // their breathing is gradually pulled onto the guide's rhythm (like two
-  // people following it), so the "breath" part of the bond rises.
+  // All preview scenes feed the same beat handler and score as the live session.
+  // The reveal uses a shared breathing rhythm with resting rates 15 BPM apart.
   if (sim) {
-    if (params.has('guide')) setGuide(true, guide.rate);
-    P.A.present = P.B.present = true; P.A.finger = P.B.finger = true;
-    const S = {
-      A: { base: 64, amp: 5, breathS: 4.3, psi: 0, beatPh: 0 },
-      B: { base: 78, amp: 5, breathS: 5.1, psi: 2, beatPh: 0.4 },
-    };
-    let lastT = net.serverNow();
-    setInterval(() => {
-      const now = net.serverNow();
-      const dt = Math.min(100, now - lastT); lastT = now;
-      for (const k of ['A', 'B']) {
-        const s = S[k];
-        // breathing phase: own rhythm, or pulled towards the guide's phase
-        let omega = 2 * Math.PI / (s.breathS * 1000);
-        if (guide.on) {
-          const period = 60000 / guide.rate;
-          const target = 2 * Math.PI * (now - guide.t0) / period;
-          omega = 2 * Math.PI / period + 0.0004 * Math.sin(target - s.psi);
-        }
-        s.psi += omega * dt;
-        // heart rate is highest at the end of the in-breath
-        const hr = s.base - s.amp * Math.cos(s.psi);
-        s.beatPh += (hr / 60000) * dt;
-        if (s.beatPh >= 1) {
-          s.beatPh -= 1;
-          onBeat(k, now + (Math.random() - 0.5) * 30, hr, 0.9);
-        }
+    document.body.classList.add('is-preview');
+    $('sessionMode').textContent = 'Simulated preview';
+    $('demo').textContent = 'Live session';
+    $('demo').href = location.pathname;
+    $('previewScenes').hidden = false;
+    const sceneButtons = [...document.querySelectorAll('[data-scene]')];
+    const drop = $('dropSignal');
+    let sceneStart, scene;
+    let schedule;
+    let dropped = false;
+    function startScene(name) {
+      scene = name;
+      sceneStart = net.serverNow();
+      resetRound();
+      visual.reset();
+      for (const k of players) P[k] = freshPlayer();
+      bothLiveSince = null;
+      guideTurnedOff = false;
+      setGuide(scene === 'reveal' || params.has('guide'), guide.rate);
+      schedule = scene === 'waiting' ? null : {
+        A: { base: 64, join: 100, next: scene === 'first' ? 1100 : 450, period: 4300, beats: 0 },
+        B: { base: 79, join: scene === 'first' ? 4250 : 100, next: scene === 'first' ? 5700 : 770, period: 5100, beats: 0 },
+      };
+      dropped = false;
+      drop.disabled = true;
+      drop.setAttribute('aria-pressed', false);
+      drop.textContent = 'Drop B signal';
+      for (const button of sceneButtons) button.setAttribute('aria-pressed', button.dataset.scene === scene);
+      render();
+    }
+    for (const button of sceneButtons) button.addEventListener('click', () => startScene(button.dataset.scene));
+    drop.addEventListener('click', () => {
+      dropped = !dropped;
+      drop.setAttribute('aria-pressed', dropped);
+      drop.textContent = dropped ? 'Restore B signal' : 'Drop B signal';
+      if (dropped) {
+        P.B.finger = false;
+        visual.stop('B');
+      } else {
+        schedule.B.next = net.serverNow() - sceneStart + 600;
+        schedule.B.beats = 0;
       }
-    }, 10);
+      render();
+    });
+    const requested = params.get('scene');
+    startScene(requested === 'first' || requested === 'reveal' ? requested : 'waiting');
+    setInterval(() => {
+      if (!schedule) return;
+      const elapsed = net.serverNow() - sceneStart;
+      for (const k of players) {
+        const s = schedule[k];
+        const p = P[k];
+        if (elapsed < s.join || (k === 'B' && dropped)) continue;
+        if (!p.present) { p.present = true; p.finger = true; render(); }
+        if (elapsed < s.next) continue;
+        const period = scene === 'reveal' ? 10000 : s.period;
+        const bpm = s.base - 5 * Math.cos(2 * Math.PI * (s.next - 1000) / period);
+        onBeat(k, sceneStart + s.next, s.beats >= 2 ? bpm : null, .9);
+        s.next += 60000 / bpm;
+        if (s.next < elapsed) s.next = elapsed + 60000 / bpm;
+        s.beats++;
+        if (k === 'B') drop.disabled = false;
+      }
+    }, 15);
   }
+  updatePresenter();
 })();
