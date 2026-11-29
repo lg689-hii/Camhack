@@ -23,6 +23,7 @@ import SwiftUI
 import WebKit
 import AVFoundation
 import UIKit
+import HealthKit
 
 // Where the server lives. Change this if your Cloudflare address is different.
 let serverURL = "https://camhack.lg689.workers.dev"
@@ -76,7 +77,10 @@ struct PhoneWebView: UIViewRepresentable {
         config.mediaTypesRequiringUserActionForPlayback = []
 
         // tell the page it's inside the app, and let it talk to us
-        let flag = "window.heartSyncNative = Object.assign(window.heartSyncNative || {}, { available: true, version: 1 });"
+        let healthAvailable: Bool
+        if #available(iOS 26.0, *) { healthAvailable = HKHealthStore.isHealthDataAvailable() }
+        else { healthAvailable = false }
+        let flag = "window.heartSyncNative = Object.assign(window.heartSyncNative || {}, { available: true, version: 2, healthAvailable: \(healthAvailable) });"
         config.userContentController.addUserScript(WKUserScript(source: flag, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.userContentController.add(WeakScriptHandler(context.coordinator), name: "heartsync")
 
@@ -91,6 +95,8 @@ struct PhoneWebView: UIViewRepresentable {
         web.scrollView.contentInsetAdjustmentBehavior = .never  // let the page's safe-area padding do the work
         web.allowsBackForwardNavigationGestures = true          // swipe back from the pulse screen to the title page
         context.coordinator.web = web
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.stopHealth),
+                                               name: UIApplication.didEnterBackgroundNotification, object: nil)
         PulseCamera.shared.web = web
 
         // status bar: light text on dark pages, dark text on light ones
@@ -111,7 +117,22 @@ struct PhoneWebView: UIViewRepresentable {
 
     func updateUIView(_ web: WKWebView, context: Context) {}
 
+    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+        coordinator.stopHealth()
+        NotificationCenter.default.removeObserver(coordinator)
+    }
+
+    @MainActor
     final class Coordinator: NSObject, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
+        private var workoutID: String?
+        private var endWorkout: (() -> Void)?
+        @objc func stopHealth() {
+            let stop = endWorkout
+            workoutID = nil
+            endWorkout = nil
+            stop?()
+        }
+
         var themeWatch: NSKeyValueObservation?
         weak var web: WKWebView?
 
@@ -127,12 +148,34 @@ struct PhoneWebView: UIViewRepresentable {
 
         // a new page (e.g. back to the title page / QR scanner) needs the camera: stop ours
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            stopHealth()
             PulseCamera.shared.stop()
         }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { stopHealth() }
 
         // messages from the page
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
+            if cmd == "healthStart" || cmd == "healthStop" {
+                let origin = message.frameInfo.securityOrigin
+                guard message.frameInfo.isMainFrame, origin.protocol == "https",
+                      origin.host == URL(string: serverURL)?.host, origin.port == 0 || origin.port == 443,
+                      let id = body["id"] as? String, UUID(uuidString: id) != nil,
+                      #available(iOS 26.0, *) else { return }
+                if cmd == "healthStop", workoutID != id { return }
+                stopHealth()
+                guard cmd == "healthStart", HKHealthStore.isHealthDataAvailable() else { return }
+                let workout = HealthPulse { [weak self] data in
+                    guard let web = self?.web, web.url?.host == origin.host, web.url?.scheme == "https" else { return }
+                    web.callAsyncJavaScript("if (location.origin === allowed) window.heartSyncNative?.healthUpdate?.(id, data)",
+                                            arguments: ["id": id, "data": data, "allowed": serverURL], in: nil, in: .page, completionHandler: nil)
+                }
+                workoutID = id
+                endWorkout = { workout.stop() }
+                Task { await workout.start() }
+                return
+            }
             switch cmd {
             case "start":
                 PulseCamera.shared.start(lens: (body["lens"] as? String) ?? "wide")

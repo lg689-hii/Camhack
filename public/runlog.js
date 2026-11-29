@@ -62,7 +62,7 @@
     const gaps = both.filter((s) => s.fA && s.fB).map((s) => Math.abs(s.fA - s.fB));
     const hit = (k) => { const b = run.breaths.filter((x) => x[k] !== null); return b.length ? r2(b.filter((x) => x[k]).length / b.length) : null; };
     const lags = run.breaths.flatMap((x) => [x.lagA, x.lagB]).filter((x) => x !== null && x !== undefined);
-    const qual = (k) => pct(run.beats[k].map((b) => b[2]), 0.5);
+    const qual = (k) => pct(run.beats[k].map((b) => b[2]).filter(Number.isFinite), 0.5);
     const firstSync = S.find((s) => s.flooded);
     return {
       seconds: S.length,
@@ -132,7 +132,11 @@
       this.t0 = Date.now();
     }
     rel() { return Math.round((Date.now() - this.t0) / 1000); }
-    beat(k, t, bpm, q) { this.run.beats[k].push([Math.round(t), r2(bpm), r2(q)]); }
+    beat(k, t, bpm, q, estimated = false) {
+      const entry = [Math.round(t), r2(bpm), estimated ? null : r2(q)];
+      if (estimated) entry.push('healthkit-estimated');
+      this.run.beats[k].push(entry);
+    }
     breath(cycle, A, B) {
       this.run.breaths.push({ t: this.rel(), cycle, A: A ? A.good : null, B: B ? B.good : null,
         corrA: A ? r2(A.corr) : null, corrB: B ? r2(B.corr) : null, swingA: A ? r2(A.swing) : null, swingB: B ? r2(B.swing) : null,

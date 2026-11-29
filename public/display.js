@@ -140,10 +140,14 @@
     const p = P[m.player];
     if (!p || sim) return;
     if (m.type === 'status') {
+      p.health = m.source === 'healthkit';
       p.finger = m.finger; p.quality = m.quality; p.moved = !!m.moved; if (m.bpm) p.bpm = m.bpm;
       render();
     }
-    if (m.type === 'beat') onBeat(m.player, m.t, m.bpm, m.quality, !!m.moved);
+    if (m.type === 'beat') {
+      p.health = m.source === 'healthkit';
+      onBeat(m.player, m.t, m.bpm, m.quality, !!m.moved);
+    }
   }
 
   function onBeat(who, t, bpm, quality, moved = false) {
@@ -154,7 +158,7 @@
     if (finale) return; // finished: keep the merged heart beating, nothing else
     if (attemptStart !== null) { sessionBeats[who].push(t); if (sessionBeats[who].length > 3000) sessionBeats[who].shift(); }
     meter.beat(who, t, moved); // a beat taken while the finger moved isn't scored
-    if (rec) rec.beat(who, t, bpm, quality);
+    if (rec) rec.beat(who, t, bpm, quality, p.health);
     render();
   }
 
@@ -285,8 +289,9 @@
       stage = 1;
       const missing = ['A', 'B'].filter((k) => !lv[k]);
       main = missing.length === 2 ? 'Both: rest a fingertip on the back camera' : `Player ${missing[0]}: rest a fingertip on the back camera`;
-      sub = 'Hold still. Your heart will move with your pulse.';
-      for (const k of ['A', 'B']) per[k] = lv[k] ? 'Got your pulse ✓ Waiting for the other player' : 'Keep your finger still on the camera';
+      if (missing.some(k => P[k].health)) main = 'Waiting for live heart rate';
+      sub = missing.some(k => P[k].health) ? 'Check the reading on your phone.' : 'Hold still. Your heart will move with your pulse.';
+      for (const k of ['A', 'B']) per[k] = lv[k] ? 'Got your pulse ✓ Waiting for the other player' : P[k].health ? 'Check your AirPods fit and heart rate access.' : 'Keep your finger still on the camera';
     } else if (!guide.on) {
       stage = 2;
       main = 'Get ready to breathe together…';
@@ -402,6 +407,7 @@
       $('heart' + k).classList.toggle('waiting', !live(k));
       $('status' + k).textContent =
         !p.present ? '' :
+        p.health ? (p.finger ? 'Apple Health · estimated beats' : 'waiting for Apple Health') :
         !p.finger ? 'place finger on camera' :
         !live(k) ? 'finding pulse…' :
         p.quality < 0.4 ? 'hold still' : 'pulse found ✓';
@@ -602,7 +608,8 @@
     if (performance.now() - lastSampleAt < 1000) return;
     lastSampleAt = performance.now();
     const L = meter.last, r = (x) => (x === null || x === undefined ? null : Math.round(x * 1000) / 1000);
-    rec.sample({ bond: r(meter.bond), raw: r(L.raw), tempo: r(L.tempo), rate: r(L.rate), breath: r(L.breath), R: r(L.R), PLV: r(L.PLV), ph0: r(L.ph0), k: r(settleOn ? settle.w : 0), C: r(L.C),
+    const phase = (v) => P.A.health || P.B.health ? null : r(v);
+    rec.sample({ bond: r(meter.bond), raw: r(L.raw), tempo: r(L.tempo), rate: r(L.rate), breath: r(L.breath), R: phase(L.R), PLV: phase(L.PLV), ph0: phase(L.ph0), k: r(settleOn ? settle.w : 0), C: r(L.C),
       fA: r(L.fA), fB: r(L.fB), wobA: r(L.wobbleA), wobB: r(L.wobbleB), span: L.spanMs || 0,
       liveA: live('A'), liveB: live('B'), qA: r(P.A.quality), qB: r(P.B.quality),
       guide: guide.on ? guide.rate : 0, stage: coach().stage, flooded: meter.flooded });
@@ -837,7 +844,12 @@
   (function animateRhythm() {
     const on = showRhythm && live('A') && live('B');
     document.body.classList.toggle('rhythm', on);
-    if (on) { const now = net.serverNow(); drawLanes(now); drawRate(); drawDial(now); }
+    if (on) {
+      const estimated = P.A.health || P.B.health;
+      $('rhythm').classList.toggle('estimated', !!estimated);
+      drawRate();
+      if (!estimated) { drawLanes(net.serverNow()); drawDial(net.serverNow()); }
+    }
     requestAnimationFrame(animateRhythm);
   })();
 

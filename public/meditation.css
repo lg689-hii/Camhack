@@ -781,3 +781,14 @@ body.solo #roomcard { display:none !important; }
 #duo .cues-btn { width:44px; height:44px; padding:0; justify-content:center; flex:none; }
 #duo .cues-btn span { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 #duoHold circle { stroke-width:3.2; }
+
+.actionbar:has(#healthStart:not([hidden])) { gap:8px; }
+.actionbar #healthStart { width:auto; padding:0 18px; white-space:nowrap; }
+#healthReading { width:100%; padding:24px 12px; text-align:center; }
+#healthBpm { font:400 clamp(52px,16vw,80px)/1 var(--serif); }
+#healthReading small { color:var(--muted); }
+#healthStatus { line-height:1.45; }
+.health-reading #align,.health-reading #viewer,.health-reading #wavecard,.health-reading .camopts { display:none !important; }
+
+#rhythm .estimated-note, #rhythm.estimated .rcol:has(#lanes), #rhythm.estimated .rcol:has(#dial) { display:none; }
+#rhythm.estimated .estimated-note { display:block; }

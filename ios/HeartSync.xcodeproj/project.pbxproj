@@ -7,14 +7,16 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+        071A00000000000000000001 /* HealthPulse.swift in Sources */ = {isa = PBXBuildFile; fileRef = 071A00000000000000000002 /* HealthPulse.swift */; };
 		36A9F79DD69074D0D830A243 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C3F49A668C831452903A08C4 /* Foundation.framework */; };
 		DBFC1995F1F455BA152A0A88 /* HeartSyncApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B1AB04B67C4502F15EC56CA /* HeartSyncApp.swift */; };
 		A1C0FFEE0000000000000002 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1C0FFEE0000000000000001 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+        071A00000000000000000002 /* HealthPulse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthPulse.swift; sourceTree = "<group>"; };
 		6B1AB04B67C4502F15EC56CA /* HeartSyncApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HeartSyncApp.swift; sourceTree = "<group>"; };
-		C3F49A668C831452903A08C4 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
+		C3F49A668C831452903A08C4 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		D9615742C0C16D1171857AC6 /* HeartSync.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HeartSync.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1C0FFEE0000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -43,6 +45,7 @@
 			isa = PBXGroup;
 			children = (
 				6B1AB04B67C4502F15EC56CA /* HeartSyncApp.swift */,
+				071A00000000000000000002 /* HealthPulse.swift */,
 				A1C0FFEE0000000000000001 /* Assets.xcassets */,
 			);
 			name = HeartSync;
@@ -140,6 +143,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				DBFC1995F1F455BA152A0A88 /* HeartSyncApp.swift in Sources */,
+				071A00000000000000000001 /* HealthPulse.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -153,6 +157,9 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
+                CODE_SIGN_ENTITLEMENTS = HeartSync/HeartSync.entitlements;
+                INFOPLIST_KEY_NSHealthShareUsageDescription = "Reads your live heart rate during a Heart Sync session to show BPM and set the tempo of the shared heartbeat.";
+                INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Saves your Heart Sync session as a Mind and Body workout in Apple Health.";
 				CURRENT_PROJECT_VERSION = 2;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -235,6 +242,9 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
+                CODE_SIGN_ENTITLEMENTS = HeartSync/HeartSync.entitlements;
+                INFOPLIST_KEY_NSHealthShareUsageDescription = "Reads your live heart rate during a Heart Sync session to show BPM and set the tempo of the shared heartbeat.";
+                INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Saves your Heart Sync session as a Mind and Body workout in Apple Health.";
 				CURRENT_PROJECT_VERSION = 2;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;

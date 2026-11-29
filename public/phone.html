@@ -116,6 +116,11 @@
     <p>Keep your arm resting there for about 10 seconds.</p>
   </section>
 
+  <section id="healthReading" hidden aria-label="Apple Health reading">
+    <div id="healthBpm">—</div><small>BPM · Apple Health</small>
+    <p id="healthStatus" role="status"></p>
+    <button type="button" class="quiet" data-end-health>End reading</button>
+  </section>
   <div id="viewer">
     <svg id="ring" viewBox="0 0 100 100" aria-hidden="true">
       <circle id="ringbg" cx="50" cy="50" r="45"/>
@@ -162,7 +167,13 @@
   <canvas id="grab" width="40" height="30"></canvas>
 </main>
 
-<div class="actionbar"><button id="start" class="big" type="button">Start reading</button></div>
+<div class="actionbar"><button id="start" class="big" type="button">Start reading</button><button id="healthStart" type="button" class="secondary" hidden>Use AirPods</button></div>
+<dialog id="healthConsent" class="sheet" aria-labelledby="healthTitle">
+  <h2 id="healthTitle">Use AirPods Pro 3</h2>
+  <p>Wear your paired AirPods. Apple Health supplies live BPM for this session and Heart Sync saves a Mind and Body workout when you finish.</p>
+  <p>Heart Sync sends your BPM to the session server, where it can be stored in session recordings. The hearts and tones follow its tempo with estimated beat timing.</p>
+  <form method="dialog"><button value="start" class="big">Start with Apple Health</button><button value="cancel" class="quiet">Cancel</button></form>
+</dialog>
 
 <!-- online: the whole session runs on the phones (duo.js) -->
 <section id="duo" aria-label="Online session" hidden>
@@ -248,6 +259,7 @@
   </div>
   <section class="sheet-section">
     <h3>Session</h3>
+    <button type="button" class="secondary" data-end-health hidden>End Apple Health reading</button>
     <button id="rescan" class="secondary" type="button">Scan a different code</button>
     <button id="leaveOnline" class="secondary" type="button">Leave the online session</button>
     <button id="introAgain" class="secondary" type="button">Show the intro again</button>

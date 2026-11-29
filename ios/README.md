@@ -1,6 +1,6 @@
 # Heart Sync on iPhone (Xcode)
 
-A native shell that opens the phone page (`/phone`) full-screen, plus two things Safari can't do:
+A native shell that opens the phone page (`/phone`) full-screen, with native sensor support:
 
 - **Native pulse camera:** the rear camera at **60 fps** with the torch on. Once the finger has been on for 1 s, it **locks exposure, ISO, white balance and focus** (and dims slightly first if red is clipping), and unlocks when the finger comes off. Stabilisation, HDR and low-light boost are off. The page receives each frame's average colour and does the pulse maths exactly as in the browser.
 - **No vibration anywhere:** shaking the phone moves the finger on the camera and corrupts the reading. The partner's heartbeat and breathing cues are sounds only (and play even with the silent switch on).
@@ -29,3 +29,14 @@ If the old icon still shows after an update, delete the app from the phone and p
 The app opens on the title page. Tap **Scan the code** and point the camera at your code (A or B) on the big screen. You can swipe right from the left edge to go back to the title page, or use **Settings → Scan a different code**.
 
 With a free Apple ID the app stops opening after 7 days: plug the phone in and press **Run** again. The simulator has no camera, so use a real phone.
+
+## AirPods Pro 3 and Apple Health
+
+Build the app with Xcode 26 or later and a provisioning profile with the HealthKit capability. The AirPods input appears on iPhones running iOS 26 or later when HealthKit is available. The updated phone page must be served at the app’s configured HTTPS address.
+
+1. Wear paired AirPods Pro 3, enable Heart Rate in their iPhone settings, and open a Heart Sync session.
+2. Tap **Use AirPods**, then **Start with Apple Health**. Allow heart rate and workout access when iOS asks. Heart Sync starts its own Mind and Body workout.
+3. Check that BPM appears on the phone and session display. HealthKit can select another paired heart-rate sensor. Beat animation and audio follow the measured tempo with estimated timing.
+4. Tap **End reading** (in an online session, open **Settings → End Apple Health reading**). Heart Sync also ends the workout when you leave the page or background the app. A workout with a reading is saved in Health.
+
+If BPM stays blank, check ear-tip fit, Bluetooth, and Heart Sync’s permissions in Health. You can end the reading and select **Use camera** at any time.

@@ -91,7 +91,7 @@
     if (host && !S.finale && !S.paused) meter.beat(k, t, moved); // moved beats aren't scored
   }
   window.addEventListener('hs:beat', (e) => onBeat(me, e.detail.t, e.detail.bpm, !!e.detail.moved));
-  window.addEventListener('hs:status', (e) => { Object.assign(P[me], { finger: e.detail.finger, moved: !!e.detail.moved, quality: e.detail.quality }); });
+  window.addEventListener('hs:status', (e) => { Object.assign(P[me], { health: e.detail.source === 'healthkit', finger: e.detail.finger, moved: !!e.detail.moved, quality: e.detail.quality }); });
   window.addEventListener('hs:advice', (e) => { myAdvice = e.detail; });
   window.addEventListener('hs:net', () => render());
   window.addEventListener('hs:msg', (e) => {
@@ -108,7 +108,7 @@
     } else if (solo) {
       // practice alone: nothing comes from a partner
     } else if (m.type === 'beat' && m.player === them) onBeat(them, m.t, m.bpm, !!m.moved);
-    else if (m.type === 'status' && m.player === them) Object.assign(P[them], { finger: !!m.finger, moved: !!m.moved, quality: m.quality, bpm: m.bpm || P[them].bpm });
+    else if (m.type === 'status' && m.player === them) Object.assign(P[them], { health: m.source === 'healthkit', finger: !!m.finger, moved: !!m.moved, quality: m.quality, bpm: m.bpm || P[them].bpm });
     else if (m.type === 'sync' && !host) {
       const wasFinale = !!S.finale;
       S = m; lastSyncAt = performance.now(); HS.guide = S.guide;
@@ -304,7 +304,7 @@
       stage = 2;
       for (const k of ['A', 'B']) out[k] = { main: 'Paused, waiting for your partner', sub: "You'll carry on where you left off once you both have a pulse." };
       if (partnerHere() && net.connected) {
-        for (const k of ['A', 'B']) if (!lv[k]) out[k] = { main: 'Paused: put your fingertip back on the camera', sub: "You'll carry on where you left off." };
+        for (const k of ['A', 'B']) if (!lv[k]) out[k] = { main: P[k].health ? 'Paused · Waiting for Apple Health' : 'Paused: put your fingertip back on the camera', sub: "You'll carry on where you left off." };
         for (const k of ['A', 'B']) if (lv[k] && !lv[k === 'A' ? 'B' : 'A']) out[k] = { main: 'Paused, waiting for your partner\'s pulse', sub: "You'll carry on where you left off." };
       }
     } else if (!P.A.present || !P.B.present) {
@@ -315,6 +315,7 @@
       stage = 1;
       for (const k of ['A', 'B']) out[k] = lv[k]
         ? { main: 'Got your pulse ✓', sub: solo ? 'Your practice partner is ready.' : "Waiting for your partner's pulse…" }
+        : P[k].health ? { main: 'Waiting for heart rate', sub: 'Check your AirPods fit and heart rate access.' }
         : { main: 'Rest a fingertip on the back camera', sub: 'Hold still: your heart will start to beat with your pulse.' };
     } else if (!S.guide.on) {
       stage = 2; both('Get ready to breathe together…', 'The breathing circle starts in a moment.');
@@ -454,6 +455,15 @@
 
   // ---------------------------------------------------------------- screens
   let duoOn = false;
+  window.addEventListener('hs:healthend', () => {
+    P[me].lastBeat = -1e9;
+    P[me].health = false;
+    myAdvice = { live: false, finger: false };
+    duoOn = false;
+    $('duo').hidden = true;
+    document.body.classList.remove('duo-on', 'duo-in');
+    document.querySelector('meta[name=theme-color]').content = '#f5f3eb';
+  });
   let msTimer = null;
   function milestone(text) {
     const el = $('duoMilestone');
@@ -474,7 +484,7 @@
     $('rcState').classList.toggle('ok', partner && !failed);
     $('roomcard').classList.toggle('paired', partner);
     $('rcHint').textContent = failed ? '' : partner
-      ? (HS.started ? 'You\'re both here. Hold your fingertip on the camera: the session starts once your pulse is found.' : 'You\'re both here. Tap Start camera and cover it with a fingertip.')
+      ? (HS.usingHealth ? 'Waiting for a live Apple Health reading.' : 'Your session starts when both pulse readings are ready.')
       : host ? 'Send this code to your partner. They open Heart Sync, tap Connect online and type it in.' : 'Waiting for the person who made this code…';
     $('roomcard').querySelector('.rc-actions').hidden = !host || partner || !!failed;
   }
@@ -499,6 +509,7 @@
     if (solo) return live(them) ? 'practice partner' : 'getting ready…';
     if (!p.present) return 'away';
     if (performance.now() - p.lastMsg > 4000) return 'connecting…';
+    if (p.health) return p.finger ? 'Apple Health · estimated beats' : 'waiting for Apple Health';
     if (!p.finger) return 'finger off';
     if (!live(them)) return 'finding pulse…';
     return 'pulse ✓';
@@ -531,7 +542,7 @@
     const myBpm = myAdvice.bpm || P[me].bpm;
     $('duoBpmMe').textContent = live(me) && myBpm ? Math.round(myBpm) : '--';
     $('duoBpmThem').textContent = live(them) && P[them].bpm ? Math.round(P[them].bpm) : '--';
-    $('duoStateMe').textContent = !myAdvice.finger ? 'finger off' : live(me) ? 'pulse ✓' : 'finding pulse…';
+    $('duoStateMe').textContent = HS.usingHealth ? (myAdvice.live ? 'Apple Health · estimated beats' : 'waiting for Apple Health') : !myAdvice.finger ? 'finger off' : live(me) ? 'pulse ✓' : 'finding pulse…';
     $('duoStateThem').textContent = partnerState();
     $('duoNameThem').textContent = solo ? 'Practice' : 'Partner';
     for (const [k, el] of [[me, 'duoDotsMe'], [them, 'duoDotsThem']]) {

@@ -66,6 +66,73 @@
   let nativeLens = store.get('nativeLens') || 'wide';
   let lastPreview = 0;
 
+  // HealthKit reports measured rates. Only the animation/relay clock interpolates beats.
+  let health = null, healthNotice = '';
+  const freshRate = () => health && Date.now() - health.time < 12000 ? health.bpm : null;
+  const supportsHealth = nativeApp && window.heartSyncNative.healthAvailable && !fakeBpm;
+  $('healthStart').hidden = !supportsHealth;
+  if (supportsHealth) {
+    $('start').textContent = 'Use camera';
+    $('healthStart').onclick = () => {
+      $('healthConsent').returnValue = '';
+      $('healthConsent').showModal();
+    };
+    $('healthConsent').addEventListener('close', () => {
+      if ($('healthConsent').returnValue !== 'start' || health || stream || replaced) return;
+      if (room) ensureAudio();
+      healthNotice = '';
+      health = { id: crypto.randomUUID(), bpm: null, time: 0, timer: null, listening: false };
+      document.body.classList.add('health-reading', 'running');
+      $('howto').style.display = 'none';
+      $('healthReading').hidden = false;
+      for (const button of document.querySelectorAll('[data-end-health]')) button.hidden = false;
+      toApp({ cmd: 'healthStart', id: health.id });
+      render();
+    });
+    window.heartSyncNative.healthUpdate = (id, data) => {
+      if (!health || id !== health.id) return;
+      if (data.state === 'ended') { endHealth(data.message); return; }
+      if (data.state === 'listening') health.listening = true;
+      if (data.state === 'sample') {
+        const age = Date.now() - data.time;
+        if (!Number.isFinite(data.time) || age < -1000 || age >= 12000 || data.time <= health.time ||
+            !Number.isFinite(data.bpm) || data.bpm <= 0 || data.bpm > 300) return;
+        health.time = data.time;
+        health.bpm = data.bpm;
+        if (health.timer === null) healthBeat();
+      }
+      render();
+    };
+    for (const button of document.querySelectorAll('[data-end-health]')) {
+      button.onclick = () => { if ($('settings').open) $('settings').close(); endHealth(); };
+    }
+    window.addEventListener('pagehide', () => endHealth());
+  }
+
+  function healthBeat() {
+    const bpm = freshRate();
+    if (!bpm || replaced) { if (health) health.timer = null; return; }
+    const beat = { type: 'beat', t: net.serverNow(), bpm, quality: 1, estimated: true, source: 'healthkit' };
+    net.send(beat);
+    emit('beat', beat);
+    health.timer = setTimeout(healthBeat, 60000 / bpm);
+  }
+
+  function endHealth(message = '') {
+    if (!health) return;
+    const { id, timer } = health;
+    health = null;
+    clearTimeout(timer);
+    toApp({ cmd: 'healthStop', id });
+    healthNotice = message;
+    document.body.classList.remove('health-reading', 'running');
+    $('healthReading').hidden = true;
+    $('howto').style.display = '';
+    for (const button of document.querySelectorAll('[data-end-health]')) button.hidden = true;
+    emit('healthend', {});
+    render();
+  }
+
   // ---- sound, online sessions only: the partner's heartbeat as a harmonic
   // tone, and a chime when the pair reaches sync. With the big screen the
   // phone stays silent (the big screen has its own sound). Browsers only allow
@@ -100,16 +167,18 @@
   let lastFinaleId = null, historyLine = '';
 
   // what the online session (duo.js) needs from this page
-  window.HS = Object.assign(window.HS || {}, {
+  window.HS = {
+    ...window.HS,
     player, deviceKey, get room() { return room; },
     setRoom(r) { room = r; params.set('room', r); history.replaceState(null, '', '?' + params.toString()); },
     haptic: () => {}, // no vibration anywhere (it shakes the camera and corrupts the reading)
-    fingerOn: () => !!(stream && finger),
+    fingerOn: () => !!freshRate() || !!(stream && finger),
     start: () => { ensureAudio(); showMeasuring(); startCamera(); },
     playPartnerBeat, chime: () => chime(),
-    get started() { return !!stream; },
+    get started() { return !!stream || !!health; },
+    get usingHealth() { return !!health; },
     guide: null,
-  });
+  };
 
   const hello = () => (room ? { type: 'hello', role: 'phone', player, room, key: deviceKey, join: joining || undefined } : { type: 'hello', role: 'phone', player, dev: deviceKey });
   const net = Net(hello, onMessage, (up) => { render(); emit('net', { up }); });
@@ -118,6 +187,7 @@
   window.HS.rehello = () => net.send(hello());
 
   function onMessage(m) {
+    if (m.type === 'replaced') endHealth();
     if (room) {
       if (m.type === 'joined') {
         joining = false;
@@ -156,6 +226,8 @@
   setPlayer(player);
 
   async function startCamera() {
+    endHealth();
+    healthNotice = '';
     if (fakeBpm) return startFake();
     if (nativeApp && !useScreenLight) return startNative();
     if (nativeOn) { toApp({ cmd: 'stop' }); nativeOn = false; $('lens').classList.remove('native'); }
@@ -296,6 +368,7 @@
   }
 
   function showMeasuring() {
+    healthNotice = '';
     $('howto').style.display = 'none';
     $('start').style.display = 'none';
     $('viewer').classList.add('on');
@@ -595,10 +668,24 @@
   let lastTipsHtml = '';
 
   function render() {
+    if (health) {
+      const bpm = freshRate();
+      $('healthBpm').textContent = bpm ? Math.round(bpm) : '—';
+      const msg = bpm ? 'Live BPM · Beat timing estimated' : health.listening || health.time
+        ? 'Waiting for heart rate. Check the fit of your AirPods and Heart Sync’s heart rate access in Health.'
+        : 'Allow heart rate and workout access in Apple Health.';
+      $('healthStatus').textContent = msg;
+      $('msg').textContent = '';
+      $('tips').innerHTML = '';
+      lastTipsHtml = '';
+      $('debug').textContent = msg;
+      if (room) emit('advice', { msg, tip: '', aligned: !!bpm, finger: !!bpm, live: !!bpm, bpm });
+      return;
+    }
     const d = current();
     const a = advise();
     $('bpm').textContent = finger && d.bpm ? Math.round(d.bpm) : '--';
-    $('msg').textContent = a.msg;
+    $('msg').textContent = a.msg || healthNotice;
     const html = a.tips.slice(0, 3).map((t) => `<li class="${t.kind}"><span class="ic" aria-hidden="true"></span><span>${t.text}</span></li>`).join('');
     if (html !== lastTipsHtml) { $('tips').innerHTML = html; lastTipsHtml = html; } // don't flicker
     renderAlign();
@@ -620,6 +707,14 @@
   const SAMPLE_COLS = ['t', 'r', 'g', 'b', 'coverage', 'saturated', 'finger'];
   let samplesSent = 0, lastCamInfo = '';
   setInterval(() => {
+    if (health) {
+      const bpm = freshRate();
+      const status = { type: 'status', source: 'healthkit', estimated: true, finger: !!bpm, live: !!bpm, bpm, quality: bpm ? 1 : 0, moved: false };
+      net.send(status);
+      if (room) emit('status', status);
+      render();
+      return;
+    }
     if (rawBatch.length) {
       net.rec({ type: 'samples', player, room, cols: SAMPLE_COLS, off: Math.round(net.offset * 10) / 10, rtt: net.rtt, data: rawBatch });
       samplesSent += rawBatch.length;
@@ -672,7 +767,7 @@
     const el = $('coach');
     const mine = coach && coach[player];
     const fresh = coach && performance.now() - coachAt < 5000;
-    el.classList.toggle('on', !!(mine && fresh && stream && !replaced));
+    el.classList.toggle('on', !!(mine && fresh && (stream || health) && !replaced));
     if (!mine) return;
     el.classList.toggle('sync', !!coach.flooded);
     $('coachbond').textContent = coach.bond + '%';
@@ -720,7 +815,7 @@
   function cueTick() {
     const g = guideNow();
     const synced = room ? !!(window.HS.synced) : !!wasSynced;
-    const on = g && stream && !replaced;
+    const on = g && (stream || freshRate()) && !replaced;
     const ph = on ? breathPhase(g, net.serverNow()) : null;
     if (cueTone && on && !synced) {
       makeTone();
