@@ -194,7 +194,7 @@
   // rhythm, so in sync they beat together even at different bpm. The sound
   // follows the pictures. The canvas behind them draws the light between them.
   const clock = new HeartClock();
-  const fx = new HeartFX($('fx'));
+  const fx = new HeartFX($('fx'), { beatRipples: false });
   const finFx = new HeartFX($('finaleFx'));
   const setFxColours = () => { const c = HeartPalette(document.body.dataset.colour); fx.setColors(c); finFx.setColors({ A: c.A, B: c.A }); };
   setFxColours();
@@ -482,20 +482,19 @@
       `clock rtt ${net.rtt ?? '-'} ms · guide ${guide.on ? guide.rate + '/min' : 'off'} · sound ${soundOn ? 'on' : 'off'}${sim ? ' · SIM' : ''}`;
 
     if (meter.won && !finale) startFinale();
-    // hold to win: the ring round the merged heart fills while they stay in sync
+    // Keep the hold countdown and progress above the breathing circle.
     const holding = meter.flooded && !finale;
-    $('holdRing').classList.toggle('on', holding);
-    $('holdArc').style.strokeDashoffset = (301.6 * (1 - meter.hold)).toFixed(1);
+    $('flood').hidden = !holding;
+    $('holdFill').style.width = (100 * meter.hold) + '%';
     $('levelToggle').textContent = `Level: ${Bond.LEVELS[level].label}`;
-    if (holding) { $('bond').textContent = `Hold ${Math.max(1, Math.ceil((meter.holdMs - meter.held) / 1000))} s`; }
+    if (holding) {
+      const left = Math.max(1, Math.ceil((meter.holdMs - meter.held) / 1000));
+      $('bond').textContent = `Hold ${left} s`;
+      $('holdLeft').textContent = `${left}s`;
+    }
     $('coach').classList.toggle('why', !!c.why);
     if (finale) { $('bond').textContent = 'In sync'; $('fill').style.width = '100%'; }
     document.body.classList.toggle('synced', meter.flooded || !!finale);
-    $('flood').classList.toggle('on', meter.flooded || !!finale);
-    if (holding) {
-      const left = Math.max(1, Math.ceil((meter.holdMs - meter.held) / 1000));
-      $('flood').innerHTML = `In sync · <b>hold it, keep breathing</b> <span class="hold-left">${left}s</span>`;
-    } else if (!finale) $('flood').textContent = 'In sync';
     if (meter.flooded && !wasFlooded && !finale) { if (soundOn) playCue('chime'); if (musicOn) playCue('bloom'); }
     if (meter.flooded !== wasFlooded) logEvent(meter.flooded ? 'sync' : 'unsync', { bond: Math.round(meter.bond * 100) / 100 });
     if (rec && meter.flooded !== wasFlooded) rec.event(meter.flooded ? 'sync' : 'unsync', { bond: Math.round(meter.bond * 100) / 100 });
@@ -673,7 +672,6 @@
     if (guide.on) {
       const ph = breathPhase(guide, net.serverNow());
       ring.style.transform = `scale(${(0.62 + 0.38 * ph.size).toFixed(3)})`;
-      ring.style.setProperty('--b', ph.size.toFixed(3));
       $('breathtext').textContent = ph.inhale ? 'breathe in' : 'breathe out';
       if (ambient) { // the sound takes ~1 s to swell, so drive it a little ahead of the circle
         const ahead = breathPhase(guide, net.serverNow() + 800);
@@ -812,9 +810,9 @@
   // ---- heart-rate waves: both heart rates over the last 20 s, each around its
   // own pace and on its own scale, so "same rhythm at different bpm" is visible.
   // Shaded bands = in-breaths of the guide.
-  function drawWaves(now) {
+  function drawWaves(now, gapReduction) {
     const { ctx, W, H } = canvasCtx('waves');
-    const span = 20000, x0 = now - span, padR = 54;
+    const span = 20000, x0 = now - span, padR = 54, sampleMs = 250;
     const X = (t) => (W - padR) * (t - x0) / span;
     if (guide.on) {
       ctx.fillStyle = 'rgba(239,236,225,0.06)';
@@ -828,15 +826,16 @@
     ctx.strokeStyle = COL.grid; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W - padR, H / 2); ctx.stroke();
     ctx.font = '12px system-ui'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-    const labels = [];
+    const waves = {};
     for (const k of ['A', 'B']) {
       const s = Bond.hrSeries(meter.beats[k]).filter((p) => p.t > x0 - 2000);
       if (s.length < 4) continue;
-      const ts = [], ys = [];
-      for (let t = Math.max(x0, s[0].t), j = 0; t <= s[s.length - 1].t; t += 250) {
+      const ys = [];
+      const first = Math.max(0, Math.ceil((s[0].t - x0) / sampleMs));
+      for (let t = x0 + first * sampleMs, j = 0; t <= s[s.length - 1].t; t += sampleMs) {
         while (j < s.length - 2 && s[j + 1].t <= t) j++;
         const a = s[j], b = s[j + 1];
-        ts.push(t); ys.push(a.hr + (b.hr - a.hr) * ((t - a.t) / (b.t - a.t)));
+        ys.push(a.hr + (b.hr - a.hr) * ((t - a.t) / (b.t - a.t)));
       }
       if (ys.length < 8) continue;
       const mean = ys.reduce((p, q) => p + q, 0) / ys.length;
@@ -847,11 +846,23 @@
       const d = ys.map((y, i) => y - (kk * i + c));
       const sd = Math.sqrt(d.reduce((p, q) => p + q * q, 0) / n);
       const scale = (H * 0.2) / Math.max(sd, 1); // a flat curve stays flat
+      waves[k] = { first, bpm: Math.round(P[k].bpm || mean), points: d.map((v) => Math.max(4, Math.min(H - 4, H / 2 - v * scale))) };
+    }
+    const labels = [];
+    for (const k of ['A', 'B']) {
+      if (!waves[k]) continue;
+      const { first, bpm, points } = waves[k];
+      const other = waves[k === 'A' ? 'B' : 'A'];
+      // Draw each wave partway toward the other at their shared times.
+      const plot = points.map((y, i) => {
+        const otherY = other?.points[first + i - other.first];
+        return otherY === undefined ? y : y + (otherY - y) * gapReduction / 2;
+      });
       ctx.strokeStyle = COL[k]; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.globalAlpha = 0.95;
       ctx.beginPath();
-      d.forEach((v, i) => { const x = X(ts[i]), y = Math.max(4, Math.min(H - 4, H / 2 - v * scale)); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+      plot.forEach((y, i) => { const x = X(x0 + (first + i) * sampleMs); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
       ctx.stroke(); ctx.globalAlpha = 1;
-      labels.push([k, Math.round(P[k].bpm || mean), Math.max(10, Math.min(H - 10, H / 2 - d[n - 1] * scale))]);
+      labels.push([k, bpm, Math.max(10, Math.min(H - 10, plot[plot.length - 1]))]);
     }
     if (labels.length === 2 && Math.abs(labels[0][2] - labels[1][2]) < 18) { // keep the two labels apart, same order
       const mid = (labels[0][2] + labels[1][2]) / 2, up = labels[0][2] <= labels[1][2] ? 0 : 1;
@@ -865,15 +876,24 @@
     $('wavesVal').textContent = word;
     $('wavesVal').classList.toggle('together', L.C >= 0.6);
   }
-  (function animateWaves() {
+  const syncWaveGapReduction = 0.2, waveTransitionMs = 750;
+  let waveGapReduction = 0, lastWaveFrame = performance.now();
+  function animateWaves(time) {
     const on = live('A') && live('B');
     document.body.classList.toggle('waving', on);
+    const target = meter.flooded || finale ? syncWaveGapReduction : 0;
+    const step = syncWaveGapReduction * Math.max(0, time - lastWaveFrame) / waveTransitionMs;
+    lastWaveFrame = time;
+    if (!on || calm) waveGapReduction = target;
+    else waveGapReduction += Math.max(-step, Math.min(step, target - waveGapReduction));
     if (on) {
-      drawBeatLine($('beatline'), net.serverNow(), [{ beats: meter.beats.A, color: COL.A }, { beats: meter.beats.B, color: COL.B }]);
-      drawWaves(net.serverNow());
+      const now = net.serverNow();
+      drawBeatLine($('beatline'), now, [{ beats: meter.beats.A, color: COL.A }, { beats: meter.beats.B, color: COL.B }]);
+      drawWaves(now, waveGapReduction);
     }
     requestAnimationFrame(animateWaves);
-  })();
+  }
+  requestAnimationFrame(animateWaves);
 
   (function animateRhythm() {
     const on = showRhythm && live('A') && live('B');

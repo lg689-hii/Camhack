@@ -146,6 +146,7 @@
       this.cv = canvas;
       this.ctx = canvas.getContext('2d');
       this.colors = opts.colors || palette('amber');
+      this.beatRipples = opts.beatRipples !== false;
       this.calm = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
       this.sparks = [];   // travelling from one heart to the other
       this.ripples = [];
@@ -178,9 +179,10 @@
       if (!this.state) return;
       const s = this.state;
       const bond = s.bond || 0;
-      if (s.merged) { this.ripples.push({ k: 'M', t0: this.t, max: 2.1 }); return; }
-      this.ripples.push({ k, t0: this.t, max: 1.55 + 0.3 * bond });
-      if (s.A.live > 0.5 && s.B.live > 0.5 && !this.calm) this.sparks.push({ from: k, t0: this.t, dur: 950 - 250 * bond });
+      if (this.beatRipples) {
+        this.ripples.push(s.merged ? { k: 'M', t0: this.t, max: 2.1 } : { k, t0: this.t, max: 1.55 + 0.3 * bond });
+      }
+      if (!s.merged && s.A.live > 0.5 && s.B.live > 0.5 && !this.calm) this.sparks.push({ from: k, t0: this.t, dur: 950 - 250 * bond });
     }
 
     // the moment the two hearts touch

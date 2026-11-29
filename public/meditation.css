@@ -83,12 +83,16 @@
 
 /* breathing circle in the middle; display.js scales it with the guide */
 #breathring { position:absolute; left:50%; top:50%; width:calc(var(--rw)*1cqw); aspect-ratio:1; margin:calc(var(--rw)*-.5cqw) 0 0 calc(var(--rw)*-.5cqw); border-radius:50%;
-  border:1.5px solid #efece180; background:radial-gradient(circle, #efece11c, #efece105 62%, transparent 70%); opacity:0; transform:scale(.62); transition:opacity .8s; }
+  border:3px solid #ffd59b; background:radial-gradient(circle, #ffd59b14, #ffd59b05 65%, transparent 75%);
+  box-shadow:0 0 18px #ffd59b44; z-index:1; pointer-events:none; opacity:0; transform:scale(.62); transition:opacity .8s; }
 #breathring.on { opacity:1; }
-#breathtext { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); font:italic clamp(18px,2.6cqw,34px) var(--serif); white-space:nowrap; color:var(--moon); transition:opacity .8s; pointer-events:none; }
+#breathtext { position:absolute; z-index:2; left:50%; top:50%; transform:translate(-50%,-50%); font:italic clamp(16px,3.8cqw,46px) var(--serif); white-space:nowrap; color:var(--moon); text-shadow:0 2px 18px #0006; transition:opacity .8s; pointer-events:none; }
 .synced #breathtext { top:9%; font-size:clamp(16px,2.2cqw,28px); opacity:.9; } /* the guide keeps going while you hold */
+#flood { position:relative; z-index:2; padding:14px 12px 0; text-align:center; font:italic clamp(16px,2.5cqw,30px) var(--serif); color:var(--moon); }
 #flood b { font-weight:inherit; color:#abe5a6; }
 #flood .hold-left { font:600 .62em/1 "DM Sans",system-ui,sans-serif; font-variant-numeric:tabular-nums; padding:.3em .6em; margin-left:.3em; border-radius:999px; background:#abe5a622; color:#abe5a6; vertical-align:middle; }
+.hold-progress { width:min(100%,160px); height:3px; margin:8px auto 0; background:#ffffff22; border-radius:3px; overflow:hidden; }
+#holdFill { width:0; height:100%; background:#abe5a6; transition:width .3s linear; }
 
 /* each heart sits on its side, drifts inwards as the bond grows, and meets the other when in sync */
 .heart-slot { position:absolute; top:50%; left:calc(var(--hx)*1cqw); width:calc(var(--hw)*1cqw); aspect-ratio:1; margin:calc(var(--hw)*-.5cqw) 0 0 calc(var(--hw)*-.5cqw);
@@ -107,9 +111,6 @@
 .field::before { content:''; position:absolute; left:50%; top:50%; width:40cqw; aspect-ratio:1; transform:translate(-50%,-50%) scale(.6); border-radius:50%;
   background:radial-gradient(circle, #efad6740, transparent 65%); opacity:0; transition:opacity 2s, transform 2s; pointer-events:none; }
 .synced .field::before { opacity:1; transform:translate(-50%,-50%) scale(1); }
-
-#flood { position:absolute; left:50%; bottom:-2%; transform:translate(-50%,8px); font:italic clamp(20px,3cqw,38px) var(--serif); color:var(--moon); opacity:0; transition:opacity 1.2s .8s, transform 1.2s .8s; pointer-events:none; white-space:nowrap; }
-#flood.on { opacity:1; transform:translate(-50%,0); }
 
 /* who is who, under each heart: name, pulse, status, breath dots, or the join code */
 .people { display:grid; grid-template-columns:1fr 1fr; padding:12px 4% 0; }
@@ -258,7 +259,7 @@ body.immersive.rhythm .stage { max-width:calc((100dvh - 400px) / .62); }
 }
 @media (prefers-reduced-motion:reduce) {
   .heart.idle { animation:none; } .heart.beat,.handset #lens.beat { transform:none; }
-  .heart-slot,.heart,#flood { transition:none; } #breathring { transform:none !important; }
+  .heart-slot,.heart,#holdFill { transition:none; } #breathring { transform:none !important; }
 }
 .immersive dialog { --paper:#f5f3eb; --ink:#27392f; --muted:#57665b; --line:#c8cdc0; --accent:#365442; --card:#eceee4; }
 
@@ -605,7 +606,6 @@ dialog { border-radius:18px; }
 .studio .heart:not(.idle) { transition:opacity .8s, filter .8s; will-change:transform; }
 .studio .heart.beat { transform:none; }
 #fx { position:absolute; left:-8%; top:-30%; width:116%; height:160%; pointer-events:none; } /* bigger than the field, so glows aren't cut off */
-#breathring { box-shadow:0 0 calc(var(--b,0) * 60px) #efece122, inset 0 0 calc(var(--b,0) * 40px) #efece112; }
 
 /* ================================================================
    Phone: connect online
@@ -767,7 +767,6 @@ button.online-choice:active,.online-choice.picked { transform:scale(.98); border
 }
 
 /* ---------- breathing words: larger, so they read from a distance (and at a glance) ---------- */
-#breathtext { font-size:clamp(26px,4.2cqw,56px); letter-spacing:-.01em; text-shadow:0 2px 18px #0006; }
 #duoBreath { font-size:clamp(28px,8.6vw,40px); letter-spacing:-.01em; }
 
 /* ---------- three-step session intro ---------- */

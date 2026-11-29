@@ -70,14 +70,16 @@
     <div class="visual">
       <div class="visual-head"><span id="sessionMode">Shared pulse</span><span class="head-right"><span id="connectionCount">0 of 2 connected</span><button id="fsToggle" type="button">Full screen</button><button id="immersiveExit" type="button" aria-label="Leave full-screen view">Exit ×</button></span></div>
       <div class="stage">
+        <div id="flood" hidden>
+          In sync · <b>hold it, keep breathing</b> <span class="hold-left" id="holdLeft"></span>
+          <div class="hold-progress" aria-hidden="true"><div id="holdFill"></div></div>
+        </div>
         <div class="field">
           <canvas id="fx" aria-hidden="true"></canvas>
           <div id="breathring" aria-hidden="true"></div>
           <div id="breathtext" aria-live="off"></div>
           <div class="heart-slot a"><div class="heart idle" id="heartA" aria-hidden="true"><img class="heart-art" src="heart-dots.webp" alt=""></div></div>
           <div class="heart-slot b"><div class="heart idle" id="heartB" aria-hidden="true"><img class="heart-art" src="heart-dots.webp" alt=""></div></div>
-          <div id="flood">In sync</div>
-          <svg id="holdRing" viewBox="0 0 100 100" aria-hidden="true"><circle class="dh-bg" cx="50" cy="50" r="48"/><circle class="dh-fg" id="holdArc" cx="50" cy="50" r="48" stroke-dasharray="301.6" stroke-dashoffset="301.6"/></svg>
         </div>
         <div class="people">
           <div class="person">
@@ -195,11 +197,6 @@
   #finaleSave { min-height: 48px; padding: 0 28px; border-radius: 14px; border: 1px solid #ffffff55; background: #ffffff14; color: inherit; font: 600 16px system-ui, sans-serif; cursor: pointer; }
   #finaleSave:hover { background: #ffffff26; }
   @media (max-width: 900px), (max-aspect-ratio: 1/1) { #finale { flex-direction: column; justify-content: safe center; } #finaleCard { height: auto; width: min(86vw, 420px); } #finaleHeart { width: min(30vmin, 200px); } }
-  #holdRing { position: absolute; left: 50%; top: 50%; width: min(46%, 70cqh); aspect-ratio: 1; transform: translate(-50%, -50%); pointer-events: none; opacity: 0; transition: opacity .8s; }
-  #holdRing.on { opacity: 1; }
-  #holdRing circle { fill: none; stroke-width: 1.6; }
-  #holdRing .dh-bg { stroke: #ffffff22; }
-  #holdRing .dh-fg { stroke: #abe5a6; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50px 50px; transition: stroke-dashoffset .3s linear; filter: drop-shadow(0 0 6px #abe5a6aa); }
   #coach.why { color: #b5651d; }
   .immersive #coach.why { color: #ffd9a8; }
   @media (prefers-reduced-motion: reduce) { #finale, #finale > *, #finaleHeart { transition: none; } #finaleHeart.beat img { animation: none; } }
