@@ -105,6 +105,13 @@
     // apart counts as together, fading to nothing at agreeZeroDeg
     agreeFullDeg: 70,
     agreeZeroDeg: 140,
+    // ---- same heartbeat on both sides (one person, two phones: the demo) ----
+    twinBeats: 12,   // judge by the last 12 beats
+    twinTolMs: 60,   // a beat counts as the same one within this (network + clock jitter)
+    twinSdMs: 16,    // ...and the offset between them must stay this steady (sd)
+    twinShare: 0.9, // this share of them must match
+    twinRate: 0.5,   // the bond closes this much of the gap per beat (instead of the level's rate)
+    twinHoldX: 4,    // the hold fills this many times faster
   };
   DEFAULTS.mode = 'guide';
 
@@ -142,6 +149,29 @@
       }
     }
     return null;
+  }
+
+  // Is this the SAME heartbeat on both sides (one person holding two phones, a
+  // demo)? Real separate hearts never land within ~60 ms of each other beat
+  // after beat, so when nearly every one of B's last beats has an A beat right
+  // next to it, that's one heart. Returns the matched share (0..1), or null if
+  // there aren't enough beats to say.
+  function twinShare(beatsA, beatsB, o = DEFAULTS) {
+    const n = o.twinBeats, recent = beatsB.slice(-n);
+    if (recent.length < n || beatsA.length < n) return null;
+    let hit = 0, j = 0;
+    const offs = [];
+    for (const t of recent) {
+      while (j < beatsA.length - 1 && beatsA[j + 1] <= t) j++;
+      const d0 = t - beatsA[j], d1 = j + 1 < beatsA.length ? t - beatsA[j + 1] : Infinity;
+      const d = Math.abs(d0) <= Math.abs(d1) ? d0 : d1;
+      if (Math.abs(d) <= o.twinTolMs) { hit++; offs.push(d); }
+    }
+    // one heart keeps a steady offset between the phones; two hearts at close
+    // rates only pass each other, so their offset keeps drifting
+    const mean = offs.reduce((s, x) => s + x, 0) / (offs.length || 1);
+    const sd = Math.sqrt(offs.reduce((s, x) => s + (x - mean) ** 2, 0) / (offs.length || 1));
+    return sd <= o.twinSdMs ? hit / n : 0;
   }
 
   function plv(beatsA, beatsB, maxBeats = 10) {
@@ -393,6 +423,10 @@
     if (o.settle > 0) { const p0 = out.PLV ?? 0; out.PLV = p0 + (1 - p0) * Math.min(1, o.settle); }
     out.mode = o.mode;
     out.rate = Math.exp(-Math.abs(fA - fB) / o.sigmaRate);
+    // the very same heartbeat on both sides: nothing to score, it is in sync
+    const ts = twinShare(beatsA, beatsB, o);
+    out.twin = ts !== null && ts >= o.twinShare;
+    if (out.twin) { out.raw = 1; out.breath = 1; out.C = 1; out.agree = 1; return out; }
     if (o.mode === 'guide') {
       // with the guide on, listen for its rhythm; otherwise score the classic way
       if (o.guide && o.guide.on && o.guide.rate > 0) return computeGuide(beatsA, beatsB, o, out);
@@ -499,6 +533,7 @@
       this.held = 0;    // ms spent in sync towards holdMs
       this.won = false;
       this.frozen = false;
+      this.twin = false; // the same heartbeat on both sides (see twinShare)
       this.gap0 = null; // trend mode: gap between the average heart rates at the start of the round
       this.last = { raw: null, R: null, PLV: null, C: null, tempo: null, breath: null, spanMs: 0, wobbleA: null, wobbleB: null };
     }
@@ -523,7 +558,10 @@
       if (this.frozen && r.breath !== null) this.frozen = false;
       if (r.raw !== null) {
         this.last = r;
-        if (!this.frozen) this.bond += this.rate * (r.raw - this.bond); // rises gradually rather than jumping
+        this.twin = !!r.twin;
+        if (r.twin) this.frozen = false; // one heart on two phones: no need to wait for history
+        // rises gradually rather than jumping (much faster for one heart on two phones)
+        if (!this.frozen) this.bond += (r.twin ? this.opts.twinRate : this.rate) * (r.raw - this.bond);
       }
       this._flood();
       return r;
@@ -535,7 +573,7 @@
       if (!liveA || !liveB) this.bond *= this.fade;
       this._flood();
       if (this.won) return;
-      if (this.flooded) this.held += dtMs;
+      if (this.flooded) this.held += dtMs * (this.twin ? this.opts.twinHoldX : 1);
       else this.held = Math.max(0, this.held - 2 * dtMs);
       if (this.holdMs <= 0 ? this.flooded : this.held >= this.holdMs) this.won = true;
     }
@@ -576,7 +614,7 @@
     apart: 'Breathe with the circle together, slow and deep.',
   };
 
-  const api = { computeBond, guideFit, trendMove, rateFromBeats, phaseAt, plv, hrSeries, hrCoherence, breathFollow, BondMeter, LEVELS, levelOpts, explainDrop, DROP_TIPS, DEFAULTS };
+  const api = { computeBond, twinShare, guideFit, trendMove, rateFromBeats, phaseAt, plv, hrSeries, hrCoherence, breathFollow, BondMeter, LEVELS, levelOpts, explainDrop, DROP_TIPS, DEFAULTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Bond = api;
 })(typeof window !== 'undefined' ? window : globalThis);
