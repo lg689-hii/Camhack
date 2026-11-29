@@ -118,7 +118,8 @@
     lockZero: 0.88,  // ...and this or less counts as none (~70 ms spread)
     lockDriftZero: 0.4, // gap's von Neumann ratio at or below this = drifting (two hearts)...
     lockDriftFull: 0.7, // ...and from this up = beat-to-beat jitter round a constant delay (one heart)
-    lockMaxGap: 3,   // bpm: average rates further apart than this can't be one heart
+    lockMaxGap: 3,
+    lockHoldMs: 10000, // BondMeter: the lock must stay up this long before it counts (strangers only line up for a while)   // bpm: average rates further apart than this can't be one heart
   };
   DEFAULTS.mode = 'guide';
 
@@ -450,6 +451,7 @@
     const out = computeBondInner(beatsA, beatsB, o);
     if (!o.useLock || out.fA === null || out.fB === null) return out;
     const L = beatLock(beatsA, beatsB, o, out.fA, out.fB);
+    out.rawBase = out.raw; // the score without the lock
     out.lock = L.lock; out.lockR = L.R; out.lockJitter = L.jitter ?? null;
     // the same heartbeat on both phones is in sync, breathing or not
     if (L.lock > 0 && (out.raw === null || L.lock > out.raw)) { out.raw = L.lock; out.locked = true; }
@@ -575,6 +577,7 @@
       this.held = 0;    // ms spent in sync towards holdMs
       this.won = false;
       this.frozen = false;
+      this.lockSince = null; // when the beat lock last came up (see beat)
       this.gap0 = null; // trend mode: gap between the average heart rates at the start of the round
       this.last = { raw: null, R: null, PLV: null, C: null, tempo: null, breath: null, spanMs: 0, wobbleA: null, wobbleB: null };
     }
@@ -593,6 +596,10 @@
       b.push(t);
       while (b.length && b[0] < t - this.keepMs) b.shift();
       const r = computeBond(this.beats.A, this.beats.B, { ...this.opts, gap0: this.gap0 });
+      // one heart on both phones stays locked for good; two people who happen
+      // to line up drift apart again, so the lock only counts once it has held
+      if ((r.lock || 0) >= 0.5) { if (this.lockSince === null) this.lockSince = t; } else this.lockSince = null;
+      if (r.locked && (this.lockSince === null || t - this.lockSince < (this.opts.lockHoldMs || 0))) { r.raw = r.rawBase; r.locked = false; }
       // trend mode: the starting gap is the first one measured on a full window
       if (this.gap0 === null && r.gap !== undefined && (r.spanMs || 0) >= this.opts.convWindowMs * 0.75) this.gap0 = r.gap;
       // after a pause: hold the bond where it was until the breath score is back
