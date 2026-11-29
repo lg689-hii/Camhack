@@ -65,10 +65,10 @@
   const toApp = (msg) => { try { window.webkit.messageHandlers.heartsync.postMessage(msg); } catch (e) {} };
   let nativeOn = false;           // the app's camera is running for us
   let nativeStatus = null;        // {lens, fps, exposure, iso, shutterMs, torch, lenses}
-  const fixedNativeLens = nativeApp && window.heartSyncNative.fixedPulseLens;
-  let nativeLens = fixedNativeLens || store.get('nativeLens') || 'wide';
+  const fixedNativeLens = nativeApp && window.heartSyncNative.fixedPulseLens === 'tele';
+  let nativeLens = fixedNativeLens ? 'tele' : store.get('nativeLens') || 'wide';
   const pulseLensPlacement = $('pulseLensPlacement');
-  if (fixedNativeLens === 'tele' && pulseLensPlacement) pulseLensPlacement.textContent = 'the torch and the camera directly below it';
+  if (fixedNativeLens && pulseLensPlacement) pulseLensPlacement.textContent = 'the torch and the camera directly below it';
   let lastPreview = 0;
 
   // HealthKit reports measured rates. Only the animation/relay clock interpolates beats.
@@ -402,8 +402,9 @@
   }
   function startNative() {
     if (stream && !stream.native) stream.getTracks().forEach((t) => t.stop());
-    const lensNames = { wide: 'main', ultra: 'ultra-wide', tele: 'telephoto' };
-    const label = () => `iPhone ${lensNames[nativeLens] || lensNames.wide} camera (app)`;
+    const label = () => fixedNativeLens
+      ? 'iPhone telephoto camera (app)'
+      : `iPhone ${nativeLens === 'ultra' ? 'ultra-wide' : 'main'} camera (app)`;
     // a stand-in for the browser's camera stream, so the rest of the page
     // (tips, coaching, saved lens) works unchanged
     stream = { native: true, getTracks: () => [{ stop() {} }], getVideoTracks: () => [{ label: label(), getCapabilities: () => ({}), applyConstraints: async () => {} }] };

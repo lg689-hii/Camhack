@@ -81,8 +81,8 @@ struct PhoneWebView: UIViewRepresentable {
         let healthAvailable: Bool
         if #available(iOS 26.0, *) { healthAvailable = HKHealthStore.isHealthDataAvailable() }
         else { healthAvailable = false }
-        let fixedLens = PulseCamera.fixedPulseLens.map { "'\($0)'" } ?? "null"
-        let flag = "window.heartSyncNative = Object.assign(window.heartSyncNative || {}, { available: true, version: 2, healthAvailable: \(healthAvailable), fixedPulseLens: \(fixedLens) });"
+        let fixedLensFlag = PulseCamera.fixedPulseLens.map { ", fixedPulseLens: '\($0)'" } ?? ""
+        let flag = "window.heartSyncNative = Object.assign(window.heartSyncNative || {}, { available: true, version: 2, healthAvailable: \(healthAvailable)\(fixedLensFlag) });"
         config.userContentController.addUserScript(WKUserScript(source: flag, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.userContentController.add(WeakScriptHandler(context.coordinator), name: "heartsync")
 
@@ -245,24 +245,27 @@ final class PulseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
 
     func stop() {
         sessionQueue.async {
-            self.stopCapture()
+            guard self.running else { return }
+            self.turnOffTorch(on: Self.fixedPulseLens == nil ? self.device : self.torchDevice)
+            self.session.stopRunning()
+            self.running = false
             self.videoQueue.async { self.fingerSince = nil; self.fingerLostSince = nil; self.locked = false; self.batch = [] }
         }
     }
 
-    private func stopCapture() {
-        guard running else { return }
-        if let torchDevice, (try? torchDevice.lockForConfiguration()) != nil {
-            torchDevice.torchMode = .off
-            torchDevice.unlockForConfiguration()
-        }
-        session.stopRunning()
-        running = false
+    private func turnOffTorch(on device: AVCaptureDevice?) {
+        guard let device, device.hasTorch, (try? device.lockForConfiguration()) != nil else { return }
+        device.torchMode = .off
+        device.unlockForConfiguration()
     }
 
     private func configureAndRun(lens: String) {
-        stopCapture()
         let fixedLens = Self.fixedPulseLens
+        if running {
+            if fixedLens != nil { turnOffTorch(on: torchDevice) }
+            session.stopRunning()
+            running = false
+        }
         let requestedLens = fixedLens ?? (lens == "ultra" ? "ultra" : "wide")
         let wanted: AVCaptureDevice.DeviceType
         switch requestedLens {
@@ -320,11 +323,15 @@ final class PulseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
         session.startRunning()
         running = true
         // torch on after the session is running (more reliable)
-        torchDevice = nil
-        if !enableTorch(on: dev), fixedLens != nil {
-            // Some camera inputs may not provide torch control. Keep capturing
-            // through the telephoto while requesting the shared LED via the main camera.
-            _ = enableTorch(on: AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back))
+        if fixedLens != nil {
+            torchDevice = nil
+            if !enableTorch(on: dev) {
+                // The main camera can request the shared LED while the telephoto captures.
+                _ = enableTorch(on: AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back))
+            }
+        } else if dev.hasTorch, (try? dev.lockForConfiguration()) != nil {
+            try? dev.setTorchModeOn(level: AVCaptureDevice.maxAvailableTorchLevel)
+            dev.unlockForConfiguration()
         }
         videoQueue.async { [torchDevice] in
             self.statusTorchDevice = torchDevice
@@ -351,9 +358,12 @@ final class PulseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
     private func configureFormat(_ dev: AVCaptureDevice, fps: Double) -> Double {
         var best: AVCaptureDevice.Format? = nil
         var bestArea = Int32.max
+        let requiresMinimumFrameRate = Self.fixedPulseLens != nil
         for f in dev.formats {
             let dims = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
-            guard dims.width >= 320, f.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= fps && fps <= $0.maxFrameRate }) else { continue }
+            guard dims.width >= 320, f.videoSupportedFrameRateRanges.contains(where: {
+                $0.maxFrameRate >= fps && (!requiresMinimumFrameRate || $0.minFrameRate <= fps)
+            }) else { continue }
             let area = dims.width * dims.height
             if area < bestArea { best = f; bestArea = area }
         }
@@ -459,6 +469,7 @@ final class PulseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
 
     // call on videoQueue only (reads the frame timing and lock state)
     private func status(extra: [String: Any]) {
+        let fixedLens = Self.fixedPulseLens
         var s: [String: Any] = ["lens": lensName, "exposure": locked ? "locked" : "auto"]
         if frameTimes.count > 10, let first = frameTimes.first, let last = frameTimes.last, last > first {
             s["fps"] = (Double(frameTimes.count - 1) / ((last - first) / 1000) * 10).rounded() / 10
@@ -466,9 +477,12 @@ final class PulseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
         if let d = device {
             s["iso"] = Int(d.iso)
             s["shutterMs"] = (d.exposureDuration.seconds * 10000).rounded() / 10
+            if fixedLens == nil {
+                s["torch"] = d.hasTorch ? (d.torchMode == .on ? "on" : "off") : "none"
+            }
         }
-        s["torch"] = statusTorchDevice.map { $0.isTorchActive ? "on" : "off" } ?? "none"
-        if let fixedLens = Self.fixedPulseLens {
+        if let fixedLens {
+            s["torch"] = statusTorchDevice.map { $0.isTorchActive ? "on" : "off" } ?? "none"
             s["lenses"] = [fixedLens]
         } else {
             let hasUltra = AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .back) != nil
