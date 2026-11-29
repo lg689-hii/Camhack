@@ -1,29 +1,48 @@
-// Each player has a note in an open fifth, with two quiet overtones.
+// A soft "lub-dub", like a real heartbeat: two low knocks with a falling
+// pitch, the second quieter, through a low-pass filter (no click, no beep).
+// B's is a little higher than A's, so the two can be told apart.
 function playHeartbeatTone(ac, who, stereo = false, output = ac.destination) {
   const t = ac.currentTime;
-  const pitch = who === 'A' ? 261.63 : 392;
-  const envelope = ac.createGain();
-  envelope.gain.setValueAtTime(0, t);
-  envelope.gain.linearRampToValueAtTime(0.14, t + 0.025);
-  envelope.gain.exponentialRampToValueAtTime(0.04, t + 0.22);
-  envelope.gain.exponentialRampToValueAtTime(0.0001, t + 0.72);
+  const base = who === 'A' ? 1 : 1.25;
+  const lp = ac.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 420;
+  lp.Q.value = 0.5;
   const pan = stereo && ac.createStereoPanner?.();
   if (pan) {
     pan.pan.value = who === 'A' ? -0.55 : 0.55;
-    envelope.connect(pan);
+    lp.connect(pan);
     pan.connect(output);
   } else {
-    envelope.connect(output);
+    lp.connect(output);
   }
-  for (const [harmonic, level] of [[1, 1], [2, 0.24], [3, 0.08]]) {
-    const voice = ac.createOscillator();
+  // [delay s, volume, start Hz, end Hz]: "lub", then the softer "dub"
+  for (const [dt, vol, f0, f1] of [[0, 0.32, 150, 70], [0.17, 0.2, 130, 65]]) {
+    const knock = ac.createOscillator();
     const gain = ac.createGain();
-    voice.frequency.value = pitch * harmonic;
-    gain.gain.value = level;
-    voice.connect(gain);
-    gain.connect(envelope);
-    voice.start(t);
-    voice.stop(t + 0.73);
+    knock.type = 'sine';
+    knock.frequency.setValueAtTime(f0 * base, t + dt);
+    knock.frequency.exponentialRampToValueAtTime(f1 * base, t + dt + 0.12);
+    gain.gain.setValueAtTime(0.0001, t + dt);
+    gain.gain.exponentialRampToValueAtTime(vol, t + dt + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.2);
+    knock.connect(gain);
+    gain.connect(lp);
+    knock.start(t + dt);
+    knock.stop(t + dt + 0.22);
+  }
+}
+
+// "You both followed that breath": a quiet, low bell that fades slowly
+function playBreathBell(ac, output = ac.destination) {
+  const t = ac.currentTime;
+  for (const [hz, vol] of [[329.63, 0.07], [659.3, 0.015]]) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = hz;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.15);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
+    o.connect(g); g.connect(output); o.start(t); o.stop(t + 2.3);
   }
 }
 
@@ -40,9 +59,10 @@ class SessionSound {
     const ac = this.ac, t = ac.currentTime;
     if (cue === 'A' || cue === 'B') return playHeartbeatTone(ac, cue, true, this.output);
     if (cue === 'bloom') return this.ambient.bloom();
+    if (cue === 'breath') return playBreathBell(ac, this.output);
     if (!['chime', 'breath', 'milestone'].includes(cue)) return;
     const chord = cue === 'chime';
-    const notes = chord ? [261.6, 329.6, 392, 523.3] : [cue === 'breath' ? 880 : 660];
+    const notes = chord ? [261.6, 329.6, 392, 523.3] : [660];
     notes.forEach((hz, i) => {
       const o = ac.createOscillator(), g = ac.createGain();
       o.frequency.value = hz;
