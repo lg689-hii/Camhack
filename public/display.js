@@ -934,7 +934,10 @@
   $('musicToggle').addEventListener('click', toggleMusic);
   function toggleSound() {
     soundOn = !soundOn;
-    if (soundOn) ensureAudio();
+    if (soundOn) {
+      ensureAudio();
+      if (!phoneOutput && !mix) mix = new SessionSound(ac, track);
+    }
     render();
   }
   $('guideToggle').addEventListener('click', toggleGuide);

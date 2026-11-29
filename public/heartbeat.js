@@ -1,21 +1,14 @@
 // A soft "lub-dub", like a real heartbeat: two low knocks with a falling
 // pitch, the second quieter, through a low-pass filter (no click, no beep).
 // B's is a little higher than A's, so the two can be told apart.
-function playHeartbeatTone(ac, who, stereo = false, output = ac.destination) {
+function playHeartbeatTone(ac, who, output = ac.destination) {
   const t = ac.currentTime;
   const base = who === 'A' ? 1 : 1.25;
   const lp = ac.createBiquadFilter();
   lp.type = 'lowpass';
   lp.frequency.value = 420;
   lp.Q.value = 0.5;
-  const pan = stereo && ac.createStereoPanner?.();
-  if (pan) {
-    pan.pan.value = who === 'A' ? -0.55 : 0.55;
-    lp.connect(pan);
-    pan.connect(output);
-  } else {
-    lp.connect(output);
-  }
+  lp.connect(output);
   // [delay s, volume, start Hz, end Hz]: "lub", then the softer "dub"
   for (const [dt, vol, f0, f1] of [[0, 0.32, 150, 70], [0.17, 0.2, 130, 65]]) {
     const knock = ac.createOscillator();
@@ -53,11 +46,40 @@ class SessionSound {
     this.output = ac.createGain();
     this.output.connect(ac.destination);
     this.ambient = new Ambient(ac, { track, output: this.output });
+    this.heartbeat = null;
+    this.heartbeatOutputs = { A: this.output, B: this.output };
+    if (ac.createStereoPanner) {
+      for (const [player, pan] of [['A', -0.55], ['B', 0.55]]) {
+        const panner = ac.createStereoPanner();
+        panner.pan.value = pan;
+        panner.connect(this.output);
+        this.heartbeatOutputs[player] = panner;
+      }
+    }
+    this.loadHeartbeat();
+  }
+
+  async loadHeartbeat() {
+    try {
+      const response = await fetch('/heartbeat.wav');
+      if (response.ok) this.heartbeat = await this.ac.decodeAudioData(await response.arrayBuffer());
+    } catch {
+      // The synthesized pulse is available while the recording is unavailable.
+    }
+  }
+
+  playHeartbeat(player) {
+    const output = this.heartbeatOutputs[player];
+    if (!this.heartbeat) return playHeartbeatTone(this.ac, player, output);
+    const beat = this.ac.createBufferSource();
+    beat.buffer = this.heartbeat;
+    beat.connect(output);
+    beat.start();
   }
 
   play(cue) {
     const ac = this.ac, t = ac.currentTime;
-    if (cue === 'A' || cue === 'B') return playHeartbeatTone(ac, cue, true, this.output);
+    if (cue === 'A' || cue === 'B') return this.playHeartbeat(cue);
     if (cue === 'bloom') return this.ambient.bloom();
     if (cue === 'breath') return playBreathBell(ac, this.output);
     if (!['chime', 'breath', 'milestone'].includes(cue)) return;
