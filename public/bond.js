@@ -118,8 +118,9 @@
     lockZero: 0.88,  // ...and this or less counts as none (~70 ms spread)
     lockDriftZero: 0.4, // gap's von Neumann ratio at or below this = drifting (two hearts)...
     lockDriftFull: 0.7, // ...and from this up = beat-to-beat jitter round a constant delay (one heart)
-    lockMaxGap: 3,
-    lockHoldMs: 10000, // BondMeter: the lock must stay up this long before it counts (strangers only line up for a while)   // bpm: average rates further apart than this can't be one heart
+    lockMaxGap: 3,   // bpm: average rates further apart than this can't be one heart
+    lockRate: 0.3,   // BondMeter: how fast the bond rises while the lock counts (per beat; levels use 0.05-0.12)
+    lockHoldMs: 10000, // BondMeter: the lock must stay up this long before it counts (strangers only line up for a while)
   };
   DEFAULTS.mode = 'guide';
 
@@ -607,7 +608,9 @@
       if (r.raw !== null) {
         this.last = r;
         // rises gradually, falls twice as fast: a slip shows straight away
-        if (!this.frozen) this.bond += (r.raw < this.bond ? 2 : 1) * this.rate * (r.raw - this.bond);
+        // one heart on both phones (the lock counts): no slow build-up, it IS in sync
+        const up = r.locked ? Math.max(this.rate, this.opts.lockRate || 0) : this.rate;
+        if (!this.frozen) this.bond += (r.raw < this.bond ? 2 * this.rate : up) * (r.raw - this.bond);
       }
       this._flood();
       return r;
