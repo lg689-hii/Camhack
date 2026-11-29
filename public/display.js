@@ -41,9 +41,18 @@
   if (params.has('hold')) opts.holdMs = Number(params.get('hold')) * 1000;
   const meter = new Bond.BondMeter({ ...Bond.levelOpts(level), ...opts });
   meter.level = level;
+  // dataMeter: the same scoring, but it never stops. The visible meter
+  // freezes once the round is won (the ending plays); this one keeps scoring
+  // every beat until the next round, for the recording (score / run samples).
+  const dataMeter = new Bond.BondMeter({ ...Bond.levelOpts(level), ...opts });
+  dataMeter.level = level;
+  const scoreMeter = () => (finale ? dataMeter : meter);
   function setLevel(name) {
-    level = name; meter.setLevel(name);
-    for (const k of ['on', 'off', 'rate', 'holdMs', 'cFull']) if (k in opts) { if (k === 'cFull') meter.opts.cFull = opts.cFull; else meter[k] = opts[k]; }
+    level = name;
+    for (const m of [meter, dataMeter]) {
+      m.setLevel(name);
+      for (const k of ['on', 'off', 'rate', 'holdMs', 'cFull']) if (k in opts) { if (k === 'cFull') m.opts.cFull = opts.cFull; else m[k] = opts[k]; }
+    }
     flash(`Level: ${Bond.LEVELS[name].label}`);
     logEvent('level', { to: name });
   }
@@ -123,11 +132,12 @@
   net.rec({ type: 'device', page: 'display', ua: navigator.userAgent, url: location.search, settings: meterSettings() });
   setInterval(() => {
     if (!P.A.present && !P.B.present) return; // no phones: nothing to score
-    const L = meter.last || {}, r = (x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x ?? null);
+    const sm = scoreMeter(); // keeps scoring during the ending
+    const L = sm.last || {}, r = (x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x ?? null);
     const pick = {};
     for (const k of ['mode', 'guideMode', 'raw', 'breath', 'rate', 'C', 'R', 'PLV', 'tempo', 'fA', 'fB', 'spanMs', 'followA', 'followB', 'shareA', 'shareB', 'swingA', 'swingB', 'phaseDiffDeg', 'agree', 'wobbleA', 'wobbleB', 'lagMs'])
       if (L[k] !== undefined) pick[k] = r(L[k]);
-    net.rec({ type: 'score', round, level, bond: r(meter.bond), flooded: meter.flooded, held: Math.round(meter.held || 0), won: !!meter.won,
+    net.rec({ type: 'score', round, level, bond: r(sm.bond), flooded: sm.flooded, held: Math.round(sm.held || 0), won: !!meter.won,
       finale: !!finale, live: { A: live('A'), B: live('B') }, guide: guide.on ? { rate: guide.rate, t0: guide.t0 } : null, ...pick });
   }, 1000);
 
@@ -136,7 +146,7 @@
       if (!sim) { P.A.present = m.A; P.B.present = m.B; }
       render(); return;
     }
-    if (m.type === 'guide') { if (m.t0 !== guide.t0 || m.on !== guide.on) evalCycle = null; guide = m; meter.setGuide(m); return; }
+    if (m.type === 'guide') { if (m.t0 !== guide.t0 || m.on !== guide.on) evalCycle = null; guide = m; meter.setGuide(m); dataMeter.setGuide(m); return; }
     const p = P[m.player];
     if (!p || sim) return;
     if (m.type === 'status') {
@@ -155,10 +165,12 @@
     p.bpm = bpm; p.quality = quality; p.lastBeat = performance.now();
     // the picture (and the sound) beat through the harmony clock, see "hearts" below
     clock.beat(who, performance.now() - (net.serverNow() - t));
-    if (finale) return; // finished: keep the merged heart beating, nothing else
+    // readings carry on through the ending, until the next round starts
     if (attemptStart !== null) { sessionBeats[who].push(t); if (sessionBeats[who].length > 3000) sessionBeats[who].shift(); }
-    meter.beat(who, t, moved); // a beat taken while the finger moved isn't scored
+    dataMeter.beat(who, t, moved);
     if (rec) rec.beat(who, t, bpm, quality, p.health);
+    if (finale) return; // finished: the shown meter stays at "in sync", the merged heart keeps beating
+    meter.beat(who, t, moved); // a beat taken while the finger moved isn't scored
     render();
   }
 
@@ -220,6 +232,8 @@
   setInterval(() => {
     for (const k of ['A', 'B']) if (!live(k)) $('heart' + k).classList.add('idle');
     if (!finale) meter.tick(live('A'), live('B'), 250);
+    dataMeter.opts.settle = meter.opts.settle;
+    dataMeter.tick(live('A'), live('B'), 250);
     const both = live('A') && live('B');
     bothLiveSince = both ? (bothLiveSince ?? performance.now()) : null;
     if (both && attemptStart === null && !finale) { attemptStart = performance.now(); attemptStartServer = net.serverNow(); }
@@ -545,7 +559,7 @@
     logEvent('reset');
     endRun('reset');
     resetSettle();
-    meter.reset(); wasFlooded = false; reached.clear();
+    meter.reset(); dataMeter.reset(); wasFlooded = false; reached.clear();
     finale = null; attemptStart = null; attemptStartServer = null; hideFinale();
     timeline.reset(); sessionBeats.A = []; sessionBeats.B = []; followed = { A: [0, 0], B: [0, 0] }; why = null; bondHist.length = 0;
     breaths.A = []; breaths.B = []; lastTogether = 0; lastResult = { A: null, B: null };
@@ -607,12 +621,13 @@
     if (goneSince !== null && performance.now() - goneSince > 20000) { endRun('hearts gone for 20 s'); return; }
     if (performance.now() - lastSampleAt < 1000) return;
     lastSampleAt = performance.now();
-    const L = meter.last, r = (x) => (x === null || x === undefined ? null : Math.round(x * 1000) / 1000);
+    const sm = scoreMeter(); // keeps scoring during the ending
+    const L = sm.last, r = (x) => (x === null || x === undefined ? null : Math.round(x * 1000) / 1000);
     const phase = (v) => P.A.health || P.B.health ? null : r(v);
-    rec.sample({ bond: r(meter.bond), raw: r(L.raw), tempo: r(L.tempo), rate: r(L.rate), breath: r(L.breath), R: phase(L.R), PLV: phase(L.PLV), ph0: phase(L.ph0), k: r(settleOn ? settle.w : 0), C: r(L.C),
+    rec.sample({ ending: !!finale, bond: r(sm.bond), raw: r(L.raw), tempo: r(L.tempo), rate: r(L.rate), breath: r(L.breath), R: phase(L.R), PLV: phase(L.PLV), ph0: phase(L.ph0), k: r(settleOn ? settle.w : 0), C: r(L.C),
       fA: r(L.fA), fB: r(L.fB), wobA: r(L.wobbleA), wobB: r(L.wobbleB), span: L.spanMs || 0,
       liveA: live('A'), liveB: live('B'), qA: r(P.A.quality), qB: r(P.B.quality),
-      guide: guide.on ? guide.rate : 0, stage: coach().stage, flooded: meter.flooded });
+      guide: guide.on ? guide.rate : 0, stage: coach().stage, flooded: sm.flooded });
   }
   function endRun(why) {
     if (!rec) return;
@@ -633,7 +648,7 @@
     rate = Math.max(3, Math.min(20, rate));
     if (rec) rec.event('guide', { on, rate });
     guide = { on, rate, t0: net.serverNow() }; // the server echoes back its own t0
-    meter.setGuide(guide);
+    meter.setGuide(guide); dataMeter.setGuide(guide);
     net.send({ type: 'guide', on, rate });
   }
   (function animateGuide() {
