@@ -24,7 +24,7 @@
 //   raw = (1 - wRate) * breath + wRate * rate      (wRate is 0 by default: no free points)
 //
 // In EVERY mode: if the two hearts genuinely beat as one (B's beats land at
-// the same point of A's beat, within ~40 ms, for ~30 beats in a row, e.g. one
+// the same point of A's beat, within ~40 ms, for ~16 beats and then 6 s more, e.g. one
 // person with a finger on each phone), raw = max(raw, lock). See beatLock.
 // Someone not breathing with the guide has little wobble AT the guide's rate,
 // so strangers ignoring it don't sync by luck. With the guide off, the score
@@ -112,15 +112,15 @@
     // ---- every mode: hearts that genuinely beat as one (e.g. the same person
     // with a finger on each phone) are in sync, whatever the breathing does ----
     useLock: true,
-    lockBeats: 30,   // look at this many recent beats of B (~25 s)
-    lockMinBeats: 22, // ...and need at least this many of them inside an A beat interval
+    lockBeats: 16,   // look at this many recent beats of B (~14 s at 70 bpm)
+    lockMinBeats: 12, // ...and need at least this many of them inside an A beat interval
     lockFull: 0.96,  // beat-phase lock (resultant length) that counts as one heart (~40 ms spread at 70 bpm)...
     lockZero: 0.88,  // ...and this or less counts as none (~70 ms spread)
     lockDriftZero: 0.4, // gap's von Neumann ratio at or below this = drifting (two hearts)...
     lockDriftFull: 0.7, // ...and from this up = beat-to-beat jitter round a constant delay (one heart)
     lockMaxGap: 3,   // bpm: average rates further apart than this can't be one heart
     lockRate: 0.3,   // BondMeter: how fast the bond rises while the lock counts (per beat; levels use 0.05-0.12)
-    lockHoldMs: 10000, // BondMeter: the lock must stay up this long before it counts (strangers only line up for a while)
+    lockHoldMs: 6000, // BondMeter: the lock must stay up this long before it counts (strangers only line up for a while)
   };
   DEFAULTS.mode = 'guide';
 
@@ -408,8 +408,9 @@
 
   // Do the two hearts beat AS ONE? For each of B's last lockBeats beats, where
   // in A's beat interval does it land (0..2pi)? Two separate people drift
-  // through every phase (even at 1 bpm apart, 30 beats sweep 150 degrees,
-  // and their heart rates wander differently), so a tight cluster over ~30 beats only happens when it is the same pulse, give or take a
+  // through every phase (at 1 bpm apart, 16 beats already sweep 80 degrees,
+  // and their heart rates wander differently), so a tight cluster that keeps up
+  // (BondMeter: lockHoldMs) only happens when it is the same pulse, give or take a
   // constant delay (network, camera, the other hand). Returns {lock 0..1, R, n}.
   function beatLock(beatsA, beatsB, o, fA, fB) {
     if (Math.abs(fA - fB) > o.lockMaxGap) return { lock: 0, R: null, n: 0 };

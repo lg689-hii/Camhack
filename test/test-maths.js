@@ -370,7 +370,7 @@ const ramp = (from, to, t0, t1) => (t) => from + (to - from) * Math.min(1, Math.
   const r = computeBond(A, B, GUIDE);
   check('lock: the same heart on both phones scores as in sync (no breathing needed)', r.raw > 0.95 && r.locked, `raw=${r.raw.toFixed(2)} lockR=${r.lockR?.toFixed(3)} breath=${r.breath?.toFixed(2)}`);
   const { floodedAt } = meterRun(A, B, {});
-  check('lock: ...and the meter reaches In sync', floodedAt !== null && floodedAt < 90000, floodedAt ? `at ${(floodedAt / 1000).toFixed(0)} s` : 'never');
+  check('lock: ...and the meter reaches In sync within about 20 s', floodedAt !== null && floodedAt < 25000, floodedAt ? `at ${(floodedAt / 1000).toFixed(0)} s` : 'never');
   const r0 = computeBond(A, B, { ...GUIDE, useLock: false });
   check('lock: useLock=false turns it off', !(r0.raw > 0.5), `raw=${r0.raw?.toFixed(2)}`);
   let floods = 0;
