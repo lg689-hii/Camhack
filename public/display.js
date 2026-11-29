@@ -806,12 +806,12 @@
     const word = plv === null ? 'Finding the rhythm…' : plv >= 0.7 ? 'In step' : plv >= 0.4 ? 'Settling in' : 'Drifting';
     $('phaseVal').textContent = plv === null ? word : `${word} · ${Math.round(plv * 100)}%`;
   }
-  // ---- heart-rate waves: both heart rates over the last 30 s, each around its
+  // ---- heart-rate waves: both heart rates over the last 20 s, each around its
   // own pace and on its own scale, so "same rhythm at different bpm" is visible.
   // Shaded bands = in-breaths of the guide.
   function drawWaves(now) {
     const { ctx, W, H } = canvasCtx('waves');
-    const span = 30000, x0 = now - span, padR = 54;
+    const span = 20000, x0 = now - span, padR = 54;
     const X = (t) => (W - padR) * (t - x0) / span;
     if (guide.on) {
       ctx.fillStyle = 'rgba(239,236,225,0.06)';
@@ -865,7 +865,10 @@
   (function animateWaves() {
     const on = live('A') && live('B');
     document.body.classList.toggle('waving', on);
-    if (on) drawWaves(net.serverNow());
+    if (on) {
+      drawBeatLine($('beatline'), net.serverNow(), [{ beats: meter.beats.A, color: COL.A }, { beats: meter.beats.B, color: COL.B }]);
+      drawWaves(net.serverNow());
+    }
     requestAnimationFrame(animateWaves);
   })();
 

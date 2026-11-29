@@ -700,7 +700,7 @@
       B: { x: pos[them] + ox, y: cy + oy, r, env: clock.env(them), live: clock.h[them].amp },
       bond, breath: size, guideOn: !!g, together: clock.together(), merged: mergeT > 0.9, mergeX: cx + ox, mergeY: cy + oy,
     });
-    drawSparks(net.serverNow(), pos, cy, r, synced);
+    drawBeatLine($('duoBeats'), net.serverNow(), [{ beats: beats[me], color: colours.A }, { beats: beats[them], color: colours.B }]);
     drawWaves(net.serverNow(), g);
   }
   requestAnimationFrame(frame);
@@ -715,7 +715,6 @@
 
   // ---- line helpers: heart rate on an even grid, a gentle Gaussian smooth,
   // and a curve through the points (midpoint quadratics, no corners)
-  const hexA = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${Math.max(0, Math.min(1, a)).toFixed(3)})`; };
   function hrGrid(k, from, step) {
     const s = Bond.hrSeries(beats[k].filter((t) => t > from - 15000)).filter((p) => p.t > from - 3000);
     const ts = [], ys = [];
@@ -755,71 +754,13 @@
     return { ctx, W: rr.width, H: rr.height };
   }
 
-  // ---- a heart-rate line under each heart: the last 20 s, translucent,
-  // scrolling, fading in from the left, with how it's changing written above
-  // its end (↑ 3 / ↓ 2 / steady, over the last 5 s). They follow the hearts,
-  // so as the hearts come together the two lines overlap.
-  const SPARK_MS = 20000;
-  const trend = { A: { v: 0 }, B: { v: 0 } };
-  function drawSparks(now, pos, cy, r, synced) {
-    const f = fitCanvas($('duoSpark'));
-    if (!f) return;
-    const { ctx, W, H } = f;
-    const x1 = now - SPARK_MS;
-    for (const k of [them, me]) {
-      const { ts, ys: raw } = hrGrid(k, x1, 200);
-      if (raw.length < 12) continue;
-      const ys = smooth(raw, 5);
-      let lo = Infinity, hi = -Infinity;
-      for (const v of ys) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
-      const mid = (lo + hi) / 2, half = Math.max(3, (hi - lo) / 2) * 1.2;
-      const w = Math.min(1.8 * r, W * 0.44), bh = Math.min(46, H * 0.15);
-      const left = Math.max(4, Math.min(W - w - 4, pos[k] - w / 2));
-      const top = Math.min(H - bh - 6, cy + r * 0.9);
-      const X = (t) => left + w * (t - x1) / SPARK_MS;
-      const Y = (v) => top + bh / 2 - ((v - mid) / half) * (bh / 2);
-      const pts = ts.map((t, i) => [X(t), Y(ys[i])]);
-      const col = k === me ? colours.A : colours.B;
-      const alpha = synced ? 0.5 : 0.85;
-      const env = calm ? 0 : clock.env(k);
-      // soft fill under the line
-      ctx.beginPath(); curve(ctx, pts);
-      ctx.lineTo(pts[pts.length - 1][0], top + bh); ctx.lineTo(pts[0][0], top + bh); ctx.closePath();
-      const gf = ctx.createLinearGradient(0, top, 0, top + bh);
-      gf.addColorStop(0, hexA(col, 0.1 * alpha)); gf.addColorStop(1, hexA(col, 0));
-      ctx.fillStyle = gf; ctx.fill();
-      // the line, fading in from the left
-      const gs = ctx.createLinearGradient(left, 0, left + w, 0);
-      gs.addColorStop(0, hexA(col, 0)); gs.addColorStop(0.35, hexA(col, 0.4 * alpha)); gs.addColorStop(1, hexA(col, 0.75 * alpha));
-      ctx.strokeStyle = gs; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      ctx.shadowColor = hexA(col, 0.5); ctx.shadowBlur = 6;
-      ctx.beginPath(); curve(ctx, pts); ctx.stroke(); ctx.shadowBlur = 0;
-      // the newest point beats with the heart
-      const [ex, ey] = pts[pts.length - 1];
-      ctx.fillStyle = hexA(col, 0.25 * alpha * (1 + env)); ctx.beginPath(); ctx.arc(ex, ey, 6 + 4 * env, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = hexA(col, alpha); ctx.beginPath(); ctx.arc(ex, ey, 2.6 + 1.2 * env, 0, Math.PI * 2); ctx.fill();
-      // how it's changing: now vs 5 s ago, eased so the number doesn't jitter
-      const back = Math.max(0, ys.length - 1 - 25);
-      const tr = trend[k];
-      tr.v += (ys[ys.length - 1] - ys[back] - tr.v) * 0.08;
-      const d = Math.round(tr.v);
-      const label = d >= 1 ? `↑ ${d}` : d <= -1 ? `↓ ${-d}` : 'steady';
-      ctx.font = '600 11px "DM Sans",system-ui,sans-serif';
-      ctx.textBaseline = 'bottom';
-      const tw = ctx.measureText(label).width;
-      const lx = Math.max(left, Math.min(ex - tw / 2, W - tw - 4));
-      ctx.fillStyle = hexA('#efece1', 0.7 * alpha);
-      ctx.fillText(label, lx, Math.max(12, ey - 10));
-    }
-  }
-
-  // ---- heart-rate waves: both heart rates over the last 30 s, each around its
+  // ---- heart-rate waves: both heart rates over the last 20 s, each around its
   // own pace, so "same rhythm at different bpm" is visible. Shaded = in-breaths.
   function drawWaves(now, g) {
     const f = fitCanvas($('duoWaves'));
     if (!f) return;
     const { ctx, W, H } = f;
-    const span = 30000, x0 = now - span;
+    const span = 20000, x0 = now - span;
     const X = (t) => W * (t - x0) / span;
     if (g) {
       ctx.fillStyle = 'rgba(239,236,225,0.07)';

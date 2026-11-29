@@ -122,7 +122,9 @@
     // 1 = the two pictures beat at exactly the same moment
     together() { return 1 - 2 * Math.abs(wrap(this.h.A.phi - this.h.B.phi)); }
     // how strongly the hearts should look as one, from the bond (0..1)
-    static weight(bond, synced) { return synced ? 1 : 0.15 + 0.85 * smooth(0.12, 0.85, bond); }
+    // (kept small until the bond is really high: below ~40% each picture beats
+    // with its own real heart, and even close to sync it only leans halfway)
+    static weight(bond, synced) { return synced ? 1 : 0.5 * smooth(0.4, 0.9, bond); }
   }
 
   // ---------------------------------------------------------------- colours
@@ -374,7 +376,57 @@
     }
   }
 
-  const api = { HeartClock, HeartFX, palette, COLOURS, NEXT, smooth };
+  // ---------------------------------------------------------------- beat line
+  // A thin heartbeat trace, one row per heart (like a monitor): flat, with a
+  // sharp blip at every REAL beat (the timestamps the phones sent, not the
+  // eased pictures), scrolling right to left over the last spanMs. Sits
+  // between the hearts and the heart-rate waves.
+  // rows: [{ beats: [server ms], color: '#rrggbb' }], now: server ms
+  function blip(dt) { // dt = ms since the beat; the shape of one beat, about -0.3..1
+    if (dt < -120 || dt > 420) return 0;
+    const g = (m, w) => Math.exp(-((dt - m) * (dt - m)) / (2 * w * w));
+    return 0.08 * g(-90, 25) - 0.12 * g(-14, 8) + g(0, 9) - 0.3 * g(18, 10) + 0.16 * g(240, 55);
+  }
+  function drawBeatLine(canvas, now, rows, spanMs = 6000) {
+    if (!canvas) return;
+    const rr = canvas.getBoundingClientRect(), dpr = Math.min(2, root.devicePixelRatio || 1);
+    const w = Math.round(rr.width * dpr), h = Math.round(rr.height * dpr);
+    if (!w || !h) return;
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const W = rr.width, H = rr.height;
+    ctx.clearRect(0, 0, W, H);
+    const x0 = now - spanMs, rowH = H / rows.length, step = Math.max(2, spanMs / W / 2);
+    rows.forEach((row, i) => {
+      const base = rowH * (i + 0.76), amp = rowH * 0.68;
+      const bs = row.beats.filter((t) => t > x0 - 500 && t <= now + 50);
+      const grad = ctx.createLinearGradient(0, 0, W, 0);
+      grad.addColorStop(0, hexAlpha(row.color, 0)); grad.addColorStop(0.25, hexAlpha(row.color, 0.55)); grad.addColorStop(1, hexAlpha(row.color, 0.95));
+      ctx.strokeStyle = grad; ctx.lineWidth = 1.4; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      let j = 0;
+      for (let t = x0; t <= now; t += step) {
+        while (j < bs.length - 1 && bs[j + 1] - t < 120) j++;
+        let v = 0;
+        for (let q = Math.max(0, j - 1); q <= Math.min(bs.length - 1, j + 1); q++) v += blip(t - bs[q]);
+        const x = (W * (t - x0)) / spanMs, y = base - v * amp;
+        t === x0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      // the newest beat glows briefly at the right-hand end
+      const last = bs.length ? bs[bs.length - 1] : null;
+      const fresh = last === null ? 0 : Math.max(0, 1 - (now - last) / 400);
+      ctx.fillStyle = hexAlpha(row.color, 0.35 + 0.65 * fresh);
+      ctx.beginPath(); ctx.arc(W - 2.5, base, 1.6 + 1.6 * fresh, 0, TAU); ctx.fill();
+    });
+  }
+  function hexAlpha(hex, a) {
+    const n = parseInt(String(hex).replace('#', '').slice(0, 6), 16);
+    return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${Math.max(0, Math.min(1, a)).toFixed(3)})`;
+  }
+
+  const api = { HeartClock, HeartFX, palette, COLOURS, NEXT, smooth, drawBeatLine, blip };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  else { root.HeartClock = HeartClock; root.HeartFX = HeartFX; root.HeartPalette = palette; root.HeartsFX = api; }
+  else { root.HeartClock = HeartClock; root.HeartFX = HeartFX; root.HeartPalette = palette; root.HeartsFX = api; root.drawBeatLine = drawBeatLine; }
 })(typeof window !== 'undefined' ? window : globalThis);
