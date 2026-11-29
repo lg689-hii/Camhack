@@ -93,25 +93,42 @@
            display: flex; align-items: center; justify-content: center; font-size: 120px; font-weight: 900; color: #fff; }
   #flood.on { opacity: 0.92; }
 </style>
+<link rel="stylesheet" href="meditation.css">
 </head>
-<body>
-<div class="stage">
-  <div class="side left">
-    <div class="label">PLAYER A</div>
-    <svg class="heart idle" id="heartA" viewBox="0 0 24 24" aria-hidden="true"><path fill="#e0245e" d="M12 21s-7.5-4.6-10-9.3C.4 8.3 2.4 4 6.2 4c2.2 0 3.6 1.2 4.4 2.4C11.4 5.2 12.8 4 15 4c3.8 0 5.8 4.3 4.2 7.7C19.5 16.4 12 21 12 21z"></path></svg>
-    <div class="bpm" id="bpmA">--</div>
-    <div class="status" id="statusA">scan to join</div>
-    <div class="dots" id="dotsA" aria-label="player A's last breaths"></div>
-    <div class="pop" id="popA">✓ nice breath</div>
-    <div class="qr" id="qrA" role="img" aria-label="QR code to join as player A"></div>
-  </div>
-  <div class="center">
-    <ol id="steps">
+<body class="studio">
+<header class="topbar"><a class="brand" href="/display"><i class="brandmark" aria-hidden="true">◉</i> Heart Sync</a><nav><a aria-current="page" href="/display">Meditation</a><a href="/lab">Pulse lab</a></nav></header>
+<main class="studio-main"><div class="session-heading"><div><div class="kicker"><i></i> Guided practice</div><h1>Heart meditation</h1></div><a id="demo" class="demo" href="?sim=1">▷ &nbsp; Try demo</a></div>
+<div class="workspace"><section class="visual-card"><header class="panel-head"><h2>Heart space</h2><span class="mode" id="sessionMode">Live session</span></header><div class="sky"><div class="stars" aria-hidden="true"></div><div class="stage"><div class="side left">
+  <div class="heart-orbit"><div class="heart idle" id="heartA" aria-hidden="true"><img class="heart-art" src="heart-filament.webp" alt=""></div></div>
+  <div class="label">Heart A</div><div class="reading"><span class="bpm" id="bpmA">--</span> <small>BPM</small></div>
+  <div class="status" id="statusA">Scan to join</div>
+  <div class="dots" id="dotsA" aria-label="Recent breaths"></div><div class="pop" id="popA">Nice breath</div>
+</div><div class="side right">
+  <div class="heart-orbit"><div class="heart idle" id="heartB" aria-hidden="true"><img class="heart-art" src="heart-filament.webp" alt=""></div></div>
+  <div class="label">Heart B</div><div class="reading"><span class="bpm" id="bpmB">--</span> <small>BPM</small></div>
+  <div class="status" id="statusB">Scan to join</div>
+  <div class="dots" id="dotsB" aria-label="Recent breaths"></div><div class="pop" id="popB">Nice breath</div>
+</div></div></div>
+<div class="appearance"><h2>Appearance</h2><div class="appearance-controls">
+  <fieldset><legend>Heart style</legend><div class="choices">
+    <button type="button" data-style="filament"><span aria-hidden="true">◎</span> Filament</button>
+    <button type="button" data-style="crystal"><span aria-hidden="true">◇</span> Crystal</button>
+  </div></fieldset>
+  <fieldset><legend>Heart colour</legend><div class="swatches">
+    <button type="button" data-colour="amber" aria-label="Amber" title="Amber" style="--swatch:#efad67"></button>
+    <button type="button" data-colour="rose" aria-label="Rose" title="Rose" style="--swatch:#e58ea0"></button>
+    <button type="button" data-colour="lilac" aria-label="Lilac" title="Lilac" style="--swatch:#b59ae5"></button>
+    <button type="button" data-colour="aqua" aria-label="Aqua" title="Aqua" style="--swatch:#87c9d1"></button>
+    <button type="button" data-colour="sage" aria-label="Sage" title="Sage" style="--swatch:#9ec6a1"></button>
+  </div></fieldset>
+</div></div></section>
+<aside class="guide-card"><div class="panel-head"><h2>Session guide</h2><span aria-hidden="true" class="guide-icon">◌</span></div>
+<div class="center">    <ol id="steps">
       <li id="step1">1 · Fingers on</li>
       <li id="step2">2 · Breathe together</li>
       <li id="step3">3 · In sync</li>
     </ol>
-    <div class="orb"><div id="breathring"></div><div class="bondpct" id="bond">0%</div></div>
+    <div class="orb" aria-label="Heart synchrony"><div id="breathring"></div><span class="orb-label">Synchrony</span><div class="bondpct" id="bond">0%</div></div>
     <div id="breathtext"></div>
     <div id="warm"><div id="warmfill"></div></div>
     <div id="coach"></div>
@@ -122,17 +139,7 @@
       <span>breath</span><div class="bar"><div class="fill breath" id="fillBreath"></div></div>
     </div>
     <div class="debug hidden" id="debug"></div>
-  </div>
-  <div class="side right">
-    <div class="label">PLAYER B</div>
-    <svg class="heart idle" id="heartB" viewBox="0 0 24 24" aria-hidden="true"><path fill="#e0245e" d="M12 21s-7.5-4.6-10-9.3C.4 8.3 2.4 4 6.2 4c2.2 0 3.6 1.2 4.4 2.4C11.4 5.2 12.8 4 15 4c3.8 0 5.8 4.3 4.2 7.7C19.5 16.4 12 21 12 21z"></path></svg>
-    <div class="bpm" id="bpmB">--</div>
-    <div class="status" id="statusB">scan to join</div>
-    <div class="dots" id="dotsB" aria-label="player B's last breaths"></div>
-    <div class="pop" id="popB">✓ nice breath</div>
-    <div class="qr" id="qrB" role="img" aria-label="QR code to join as player B"></div>
-  </div>
-</div>
+</div><div class="join-row"><a class="join" href="phone?p=A"><div class="qr" id="qrA" aria-label="QR code for heart A"></div><span>Join as A ↗</span></a><a class="join" href="phone?p=B"><div class="qr" id="qrB" aria-label="QR code for heart B"></div><span>Join as B ↗</span></a></div><div class="session-actions"><button id="guideToggle">Breathing guide</button><button id="soundToggle">Heartbeat audio</button></div></aside></div>
 <div id="rhythm" aria-label="How the heart rhythms compare">
   <div class="rcol">
     <div class="rtitle"><span>BEATS, LAST 6 SECONDS</span><span class="rsub">green line = both beat together</span></div>
@@ -147,11 +154,12 @@
     <canvas id="dial"></canvas>
   </div>
 </div>
-<div id="flood">IN SYNC</div>
+</main><div id="flood">IN SYNC</div>
 <div id="hint" style="display:none">G breathing guide · [ ] slower/faster · M sound · R reset · N mark round · T rhythm panel · D debug · F fullscreen</div>
 <script src="vendor/qrcode.js"></script>
 <script src="bond.js"></script>
 <script src="net.js"></script>
+<script src="appearance.js"></script>
 <script src="display.js"></script>
 </body>
 </html>

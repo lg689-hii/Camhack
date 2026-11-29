@@ -74,7 +74,8 @@
     $('qr' + k).innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
   }
 
-  const net = Net({ type: 'hello', role: 'display' }, onMessage, (up) => {
+  // A preview uses its own clock and cannot change a paired session.
+  const net = sim ? { serverNow: Date.now, send() {} } : Net({ type: 'hello', role: 'display' }, onMessage, (up) => {
     if (up && params.has('guide') && !sentInitialGuide) { sentInitialGuide = true; setGuide(true, guide.rate); }
   });
 
@@ -167,13 +168,13 @@
     if (!P.A.present || !P.B.present) {
       stage = 0;
       const missing = ['A', 'B'].filter((k) => !P[k].present);
-      main = missing.length === 2 ? 'Two players: scan a QR code each with your phone' : `Waiting for player ${missing[0]}: scan the QR code`;
+      main = missing.length === 2 ? 'Scan one code per person to begin.' : `Waiting for player ${missing[0]}: scan the QR code`;
       for (const k of ['A', 'B']) per[k] = P[k].present ? 'Waiting for the other player to join' : '';
     } else if (!lv.A || !lv.B) {
       stage = 1;
       const missing = ['A', 'B'].filter((k) => !lv[k]);
       main = missing.length === 2 ? 'Both: rest a fingertip on the back camera' : `Player ${missing[0]}: rest a fingertip on the back camera`;
-      sub = 'Hold still. Your heart appears when we find your pulse.';
+      sub = 'Hold still. Your heart will move with your pulse.';
       for (const k of ['A', 'B']) per[k] = lv[k] ? 'Got your pulse ✓ Waiting for the other player' : 'Keep your finger still on the camera';
     } else if (!guide.on) {
       stage = 2;
@@ -231,6 +232,8 @@
   }
 
   function render() {
+    $('guideToggle').setAttribute('aria-pressed', guide.on);
+    $('soundToggle').setAttribute('aria-pressed', soundOn);
     for (const k of ['A', 'B']) {
       const p = P[k];
       $('bpm' + k).textContent = live(k) && p.bpm ? Math.round(p.bpm) : '--';
@@ -469,13 +472,33 @@
     });
   }
 
+  function toggleGuide() {
+    guideTurnedOff = guide.on;
+    setGuide(!guide.on, guide.rate);
+    render();
+  }
+  function toggleSound() {
+    soundOn = !soundOn;
+    if (soundOn) ensureAudio();
+    render();
+  }
+  $('guideToggle').addEventListener('click', toggleGuide);
+  $('soundToggle').addEventListener('click', toggleSound);
+  const demoUrl = new URL(location.href);
+  if (sim) {
+    demoUrl.searchParams.delete('sim');
+    $('demo').textContent = 'Exit demo';
+    $('sessionMode').textContent = 'Demo session';
+  } else demoUrl.searchParams.set('sim', '1');
+  $('demo').href = demoUrl.href;
+
   // ---- keyboard
   document.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
-    if (k === 'g') { guideTurnedOff = guide.on; setGuide(!guide.on, guide.rate); }
+    if (k === 'g') toggleGuide();
     else if (k === '[') setGuide(true, guide.rate - 1);
     else if (k === ']') setGuide(true, guide.rate + 1);
-    else if (k === 'm') { soundOn = !soundOn; if (soundOn) ensureAudio(); }
+    else if (k === 'm') toggleSound();
     else if (k === 'r') resetRound();
     else if (k === 'n') { round++; net.send({ type: 'mark', label: `round ${round}` }); resetRound(); flash(`round ${round}`); }
     else if (k === 'd') { showDebug = !showDebug; $('debug').classList.toggle('hidden', !showDebug); $('parts').classList.toggle('hidden', !showDebug); $('hint').style.display = showDebug ? '' : 'none'; }
@@ -497,6 +520,7 @@
   // their breathing is gradually pulled onto the guide's rhythm (like two
   // people following it), so the "breath" part of the bond rises.
   if (sim) {
+    if (params.has('guide')) setGuide(true, guide.rate);
     P.A.present = P.B.present = true; P.A.finger = P.B.finger = true;
     const S = {
       A: { base: 64, amp: 5, breathS: 4.3, psi: 0, beatPh: 0 },
