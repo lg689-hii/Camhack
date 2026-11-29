@@ -275,6 +275,12 @@ button,a,summary { touch-action:manipulation; }
 
 /* ---------- phone ---------- */
 .handset { min-height:100dvh; --bar:56px; --st:env(safe-area-inset-top,0px); --sb:env(safe-area-inset-bottom,0px); }
+.handset:not(.screenlight) {
+  --paper:var(--night); --ink:var(--moon); --muted:var(--mist); --line:#53675b;
+  --card:#293d33; --accent:#f3c58f; --ok:#abe5a6; --warn:#ffb778; --info:#f3c58f;
+  background:radial-gradient(ellipse at 50% 15%,#30483b,transparent 52%),var(--night);
+  color-scheme:dark;
+}
 .handset * { box-sizing:border-box; }
 .handset button { font:inherit; color:inherit; cursor:pointer; }
 .appbar { position:fixed; z-index:10; top:0; left:0; right:0; height:calc(var(--bar) + var(--st)); padding:var(--st) max(16px,env(safe-area-inset-right)) 0 max(20px,env(safe-area-inset-left));
@@ -295,33 +301,44 @@ button,a,summary { touch-action:manipulation; }
 .handset button.big { width:100%; max-width:440px; min-height:56px; border:0; border-radius:16px; background:var(--ink); color:var(--paper); font-size:17px; font-weight:600; letter-spacing:.01em; box-shadow:0 8px 24px #27392f2e; }
 
 /* first screen: how to hold the finger */
-.handset #howto { width:100%; text-align:center; align-items:center; display:flex; flex-direction:column; gap:14px; padding-top:4px; }
-.pulse-orbit { position:relative; display:grid; place-items:center; width:clamp(115px,24svh,218px); aspect-ratio:1; border:1px dashed var(--line); border-radius:50%; background:radial-gradient(circle,#be873c24,transparent 70%); }
+.handset #howto { width:100%; text-align:center; align-items:center; display:flex; flex-direction:column; gap:14px; padding:4px 0; }
+.pulse-orbit { position:relative; display:grid; place-items:center; width:clamp(115px,24svh,218px); aspect-ratio:1; border:1px dashed var(--line); border-radius:50%; background:radial-gradient(circle,#efad6733,transparent 70%); }
 .pulse-orbit::before { content:''; position:absolute; inset:8%; border:1px solid var(--line); border-radius:50%; }
-.pulse-orbit .heart-art { width:80%; height:80%; }
+.pulse-orbit .heart-art { width:80%; height:80%; animation:phone-preview-beat 1.55s ease-in-out infinite; }
+@keyframes phone-preview-beat { 0%,38%,100% { transform:scale(1); } 12% { transform:scale(1.08); } 24% { transform:scale(1.025); } }
 .handset #howto h1 { margin:0; font:400 clamp(36px,10vw,50px)/1.06 var(--serif); letter-spacing:-.045em; }
-.handset #howto p { margin:0; font-size:16px; line-height:1.45; max-width:32ch; }
-.handset #howto p + p { color:var(--muted); font-size:14px; }
+.pulse-placement {
+  display:grid; gap:7px; width:100%; max-width:360px; margin:0; padding:14px 16px 14px 37px;
+  border:1px solid var(--line); border-radius:16px; background:var(--card); text-align:left;
+  font-size:15px; line-height:1.45;
+}
+.pulse-placement li::marker { color:var(--accent); }
+.pulse-placement li + li { color:var(--muted); }
 .handset #start { border-radius:32px; background:#edbd87; color:#30251d; box-shadow:none; }
 .handset #howto b { color:var(--accent); font-weight:650; }
 
 /* live camera in a circle, with a progress ring */
-.handset #viewer { position:relative; width:min(74vw,300px); aspect-ratio:1; display:none; margin-top:6px; }
+.handset #viewer { position:relative; width:min(68vw,33svh,270px); aspect-ratio:1; display:none; margin-top:6px; }
 .handset #viewer.on { display:block; }
 .handset #ring { position:absolute; inset:0; width:100%; height:100%; transform:rotate(-90deg); }
-.handset #ring circle { fill:none; stroke-width:5; }
+.handset #ring circle { fill:none; stroke-width:3; }
 .handset #ringbg { stroke:var(--card); }
 .handset #ringfg { stroke:var(--info); stroke-linecap:round; transition:stroke-dashoffset .4s, stroke .4s; }
 .handset #lens { position:absolute; inset:8%; border-radius:50%; overflow:hidden; background:var(--night); box-shadow:0 14px 40px #27392f38, inset 0 0 0 1px #00000014; transition:transform .09s; }
-.handset #lens.beat { transform:scale(1.03); }
+.handset #lens.beat { animation:phone-lens-beat .3s ease-out; }
+@keyframes phone-lens-beat { 27% { transform:scale(1.035); } }
 /* in the iPhone app the camera runs natively: the circle shows the colour it sees */
 .handset #lens.native video { display:none; }
 .handset #lens.native { transition:transform .09s, background-color .1s linear; }
 .handset #video { width:100%; height:100%; object-fit:cover; filter:blur(1.5px) saturate(1.2); }
 .handset #video.mirror { transform:scaleX(-1); }
-.handset #readout { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; gap:4px; color:#fff; text-shadow:0 1px 10px rgba(0,0,0,.45); pointer-events:none; }
-.handset #bpm { font:300 clamp(60px,20vw,88px)/1 "DM Sans",system-ui,sans-serif; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
-.handset #bpmunit { position:absolute; bottom:23%; left:0; right:0; font-size:12px; font-weight:600; letter-spacing:.2em; color:#fff; opacity:.8; text-shadow:0 1px 6px rgba(0,0,0,.5); }
+.handset #readout { position:absolute; inset:8%; border-radius:50%; display:grid; align-content:center; justify-items:center; gap:3px;
+  background:radial-gradient(circle,#10080585,transparent 78%); color:#fff2e2; text-shadow:0 1px 9px #0b0907; pointer-events:none; }
+.pulse-heart { width:clamp(28px,6svh,50px); aspect-ratio:1; object-fit:contain; mix-blend-mode:screen; }
+.handset #lens.beat + #readout .pulse-heart { animation:phone-pulse-beat .3s ease-out; }
+@keyframes phone-pulse-beat { 25% { transform:scale(1.18); } 62% { transform:scale(1.05); } }
+.handset #bpm { font:400 clamp(42px,8svh,72px)/.97 var(--serif); font-variant-numeric:lining-nums tabular-nums; letter-spacing:-.03em; }
+.handset #bpmunit { font-size:11px; font-weight:600; letter-spacing:.2em; }
 
 .handset #msg { font:400 25px/1.2 var(--serif); letter-spacing:-.025em; min-height:1.2em; }
 .handset #msg:empty { display:none; }
@@ -367,16 +384,20 @@ button,a,summary { touch-action:manipulation; }
 
 /* breathing guide, coaching and the live wave: one card style */
 .handset #guide,.handset #coach,.handset #wavecard { width:100%; background:var(--card); border-radius:16px; padding:14px 16px; text-align:left; }
-.handset #guidetext { font:italic 22px var(--serif); color:var(--accent); margin-bottom:10px; }
-.handset #guidebar,.handset #coachbar { height:6px; background:#d3dbcd; border-radius:6px; overflow:hidden; }
-.handset #guidefill { height:100%; width:0; background:var(--accent); border-radius:6px; }
+.handset #guide { display:flex; align-items:center; gap:14px; }
+.phone-breath-orbit { position:relative; width:clamp(58px,19vw,82px); aspect-ratio:1; flex:none; border:1px dashed var(--line); border-radius:50%; }
+#phoneBreathRing { position:absolute; inset:4px; border:1px solid var(--accent); border-radius:50%;
+  background:radial-gradient(circle,transparent 42%,#efad6733); box-shadow:0 0 14px #efad6740; }
+#phoneGuideTitle { margin:0; font:400 15px/1.15 var(--serif); }
+.handset #guidetext { margin:3px 0 0; color:var(--accent); font:italic clamp(23px,7vw,32px)/1.1 var(--serif); }
+.handset #coachbar { height:6px; background:var(--line); border-radius:6px; overflow:hidden; }
 .handset #coach { display:none; font:inherit; letter-spacing:0; min-height:0; max-width:none; }
 .handset #coach.on { display:block; }
 .handset #coach.sync { background:#d3e7c9; }
 .handset #coachtop { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:10px; }
 .handset #coachlabel { font-size:13px; color:var(--muted); }
 .handset #coachbond { font:400 30px var(--serif); }
-.handset #coachfill { height:100%; width:0; background:var(--accent); border-radius:6px; transition:width .4s; }
+.handset #coachfill { height:100%; width:100%; background:linear-gradient(90deg,#9d7451,var(--accent)); border-radius:6px; transform:scaleX(0); transform-origin:left; transition:transform .4s; }
 .handset #coachtext { font-size:16px; line-height:1.4; margin:10px 0 0; }
 .handset #coachtext:empty { display:none; }
 .handset #coachdots { display:flex; gap:6px; margin-top:10px; align-items:center; font-size:12px; color:var(--muted); }
@@ -388,6 +409,14 @@ button,a,summary { touch-action:manipulation; }
 .handset.running #wavecard { display:block; }
 .handset #wave { display:block; width:100%; height:70px; }
 .handset #grab { display:none; }
+.handset:not(.screenlight) #coach.sync { background:#345342; }
+.handset:not(.screenlight) #align li.ok i::after { border-color:var(--night); }
+@media (prefers-reduced-motion:reduce) {
+  .pulse-orbit .heart-art,.handset #lens.beat,.handset #lens.beat + #readout .pulse-heart { animation:none; }
+  .handset #alignArrow.on svg,.handset #align li.bad i { animation:none; }
+  .handset #ringfg,.handset #coachfill { transition:none; }
+  #phoneBreathRing { transform:none !important; }
+}
 
 #screenSync { position:fixed; z-index:11; top:calc(var(--bar) + var(--st) + 12px); left:50%; transform:translateX(-50%);
   display:grid; justify-items:center; width:min(218px,calc(100% - 32px)); padding:10px 16px 14px;
@@ -427,6 +456,7 @@ button,a,summary { touch-action:manipulation; }
 
 /* settings: a bottom sheet */
 dialog.sheet { width:100%; max-width:520px; margin:auto auto 0; border-radius:22px 22px 0 0; padding:10px 22px calc(26px + env(safe-area-inset-bottom,0px)); max-height:86dvh; overflow:auto; }
+.handset:not(.screenlight) dialog.sheet { background:var(--paper); color:var(--ink); border:1px solid var(--line); }
 dialog.sheet[open] { animation:sheet-up .28s cubic-bezier(.2,.8,.2,1); }
 @keyframes sheet-up { from { transform:translateY(40%); opacity:.4; } }
 .grabber { width:38px; height:5px; border-radius:5px; background:var(--line); margin:0 auto 10px; }
@@ -438,7 +468,7 @@ dialog .close { border-radius:50%; }
 
 /* no torch: the white screen is the light */
 .handset.screenlight { --paper:#fff; background:#fff; }
-.handset.screenlight #guidebar,.handset.screenlight #coachbar { background:#e1e6dc; }
+.handset.screenlight #coachbar { background:#e1e6dc; }
 @media (prefers-reduced-motion:reduce) { dialog.sheet[open] { animation:none; } }
 
 /* ---------- big screen: buttons look like app controls, not links ---------- */
@@ -737,7 +767,6 @@ button.online-choice:active,.online-choice.picked { transform:scale(.98); border
 
 /* ---------- breathing words: larger, so they read from a distance (and at a glance) ---------- */
 #breathtext { font-size:clamp(26px,4.2cqw,56px); letter-spacing:-.01em; text-shadow:0 2px 18px #0006; }
-.handset #guidetext { font-size:34px; line-height:1.1; }
 #duoBreath { font-size:clamp(28px,8.6vw,40px); letter-spacing:-.01em; }
 
 /* ---------- three-step session intro ---------- */
@@ -766,7 +795,7 @@ button.online-choice:active,.online-choice.picked { transform:scale(.98); border
 /* ---------- eyes-closed cues button ---------- */
 .cues-btn { display:inline-flex; align-items:center; gap:8px; min-height:40px; padding:6px 12px; border-radius:999px; border:1px solid var(--line); background:transparent; color:var(--accent); font:inherit; font-size:13px; font-weight:550; }
 .cues-btn[aria-pressed=true] { background:var(--accent); color:var(--paper); border-color:var(--accent); }
-.handset #guide .cues-btn { margin-top:12px; }
+.handset #guide .cues-btn { margin-top:8px; min-height:44px; }
 #duo .cues-btn { color:var(--moon); border-color:#ffffff33; margin-left:auto; margin-right:6px; }
 #duo .cues-btn[aria-pressed=true] { background:#abe5a6; color:#14251b; border-color:#abe5a6; }
 @media (max-width:370px) { #duo .cues-btn span { display:none; } }

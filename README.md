@@ -67,7 +67,7 @@ How it works: the phones join a private room on the same server (`server.js` / `
 ### Before, during and after a session (phones)
 
 - **Intro:** three steps each time you open a session (finger on, breathe with the circle, watch the hearts meet). Tap **Skip** to go straight to the session, or replay it from Settings → **Show the intro again**.
-- **Eyes-closed cues:** the **Close your eyes?** button (under the breathing bar, or the eye icon in the online session) turns on a soft tone that rises as you breathe in and falls as you breathe out (Settings → **Breathing cues**). There is no vibration anywhere: shaking the phone moves the finger on the camera and corrupts the reading. Then you can close your eyes and relax instead of watching the circle.
+- **Eyes-closed cues:** the **Close your eyes?** button in the breathing guide (or the eye icon in the online session) turns on a soft tone that rises as you breathe in and falls as you breathe out (Settings → **Breathing cues**). There is no vibration anywhere: shaking the phone moves the finger on the camera and corrupts the reading. Then you can close your eyes and relax instead of watching the circle.
 - **History:** each phone keeps its own sessions (on the phone only). The ending says e.g. *Your 3rd session · 20 s faster than last time*, and the title page shows how many sessions and the best time.
 
 **Testing without fingers:** add `&fake=70` to a phone address for a made-up 70 bpm pulse (fed through the real detector) whose breathing slowly starts following the guide, e.g. `phone?room=TEST&p=A&fake=64` and `phone?room=TEST&p=B&join=1&fake=78` in two browser windows.
@@ -82,7 +82,7 @@ The same file draws the effects on a canvas behind the hearts, on the big screen
 
 **Install it like an app:** on the phone, use the browser's *Add to Home Screen* (Safari: Share → Add to Home Screen; Chrome: ⋮ → Install app). It then opens full-screen from its own icon, with no browser bars, and remembers whether it's heart A or B. The big screen can be installed the same way from a desktop browser (it opens full-screen). Heart style, colour and the technical details are under the settings button (top right) on the phone.
 
-The phone page first shows how to hold the finger. Then it shows the live camera view in a circle: it should glow evenly red when the finger is right. The ring around it fills blue while the pulse is being found, then turns green (good signal) or amber (unsteady). Below that are tips for what's wrong, worked out from what the camera sees: lens only partly covered, too dark (pressing too hard, or no light), too bright, finger moving, pulse too faint, cold fingers. A live waveform with beat markers sits underneath, and "Technical details" has the debug numbers.
+The phone page shows where to place your fingertip, then opens a circular camera preview that should glow evenly red. The outer ring fills as the phone finds your pulse and turns green once the signal is steady. The heart above the BPM moves with each detected beat. When you pair with the big screen, the phone's breathing circle grows and shrinks on the same rhythm. Placement and lighting tips and the live waveform are below the reading. **Technical details** in Settings has the debug numbers.
 
 ## Big screen keys
 

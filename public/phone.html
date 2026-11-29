@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Heart Sync</title>
-<meta name="theme-color" content="#f5f3eb">
+<meta name="theme-color" content="#1f3029">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Heart Sync">
@@ -112,8 +112,10 @@
   <section id="howto">
     <div class="pulse-orbit" aria-hidden="true"><img class="heart-art" src="heart-dots.webp" alt=""></div>
     <h1>Find your pulse</h1>
-    <p>Hold the phone with your <b>forearm resting on the table</b>, then lightly cover <b id="pulseLensPlacement">the back camera and torch</b> with one fingertip.</p>
-    <p>Keep your arm resting there for about 10 seconds.</p>
+    <ol class="pulse-placement">
+      <li>Rest your forearm on a table. Lightly cover <b id="pulseLensPlacement">the back camera and torch</b> with one fingertip.</li>
+      <li>Keep still for about 10 seconds.</li>
+    </ol>
   </section>
 
   <section id="healthReading" hidden aria-label="Apple Health reading">
@@ -128,12 +130,22 @@
     </svg>
     <div id="lens"><video id="video" playsinline muted autoplay></video></div>
     <div id="readout">
+      <img class="pulse-heart heart-art" src="heart-dots.webp" alt="">
       <span id="bpm">--</span>
+      <span id="bpmunit">BPM</span>
     </div>
-    <div id="bpmunit">BPM</div>
     <!-- points at the edge of the lens that is still uncovered -->
     <div id="alignArrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4l7 9h-4.5v7h-5v-7H5z"/></svg></div>
   </div>
+
+  <section id="guide" aria-labelledby="phoneGuideTitle" hidden>
+    <div class="phone-breath-orbit" aria-hidden="true"><div id="phoneBreathRing"></div></div>
+    <div class="phone-breath-copy">
+      <h2 id="phoneGuideTitle">Breathing guide</h2>
+      <p id="guidetext" role="status"></p>
+      <button id="cuesQuick" class="cues-btn" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 12c3 4 15 4 18 0"/><path d="M7 15.5l-1.2 2M12 16.6v2.3M17 15.5l1.2 2"/></svg><span>Close your eyes?</span></button>
+    </div>
+  </section>
 
   <!-- finger placement: each check must pass before the pulse counts -->
   <div id="align" role="status" aria-live="polite">
@@ -151,8 +163,6 @@
   <div id="msg" role="status" aria-live="polite"></div>
   <ul id="tips"></ul>
   <button id="takeback" class="secondary" type="button" style="display:none">Use this phone instead</button>
-  <div id="guide" style="display:none"><div id="guidetext"></div><div id="guidebar"><div id="guidefill"></div></div>
-    <button id="cuesQuick" class="cues-btn" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 12c3 4 15 4 18 0"/><path d="M7 15.5l-1.2 2M12 16.6v2.3M17 15.5l1.2 2"/></svg><span>Close your eyes?</span></button></div>
   <div id="coach">
     <div id="coachtop"><span id="coachlabel">Synchrony</span><span id="coachbond">0%</span></div>
     <div id="coachbar"><div id="coachfill"></div></div>

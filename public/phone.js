@@ -3,6 +3,7 @@
 (function () {
   'use strict';
   const $ = (id) => document.getElementById(id);
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const params = new URLSearchParams(location.search);
   // small saved settings: survive a reload or reopening the page
   const store = {
@@ -341,7 +342,10 @@
       emit('msg', m);
       return; // everything else in an online session is handled by duo.js
     }
-    if (m.type === 'guide') guide = m;
+    if (m.type === 'guide') {
+      guide = m;
+      syncGuide();
+    }
     if (m.type === 'sessionCue' && !replaced && performance.now() - coachAt < 5000) screenMix?.play(m.cue);
     if (m.type === 'replaced') { replaced = true; hideScreenSync(); render(); }
     if (m.type === 'coach') {
@@ -546,8 +550,7 @@
   const remLens = store.get('lens');
   if (!fixedNativeLens && remLens?.screen) {
     useScreenLight = true;
-    document.body.classList.add('screenlight');
-    $('screenlight').textContent = 'Back to rear camera + torch';
+    renderScreenLight();
   }
   $('start').onclick = () => { if (room) ensureAudio(); showMeasuring(); startCamera(); };
 
@@ -576,10 +579,14 @@
     showMeasuring();
     startCamera();
   };
+  function renderScreenLight() {
+    document.body.classList.toggle('screenlight', useScreenLight);
+    document.querySelector('meta[name=theme-color]').content = useScreenLight ? '#fff' : '#1f3029';
+    $('screenlight').textContent = useScreenLight ? 'Back to rear camera + torch' : 'No torch? Use front camera + screen light';
+  }
   $('screenlight').onclick = () => {
     useScreenLight = !useScreenLight;
-    document.body.classList.toggle('screenlight', useScreenLight);
-    $('screenlight').textContent = useScreenLight ? 'Back to rear camera + torch' : 'No torch? Use front camera + screen light';
+    renderScreenLight();
     showMeasuring();
     startCamera();
   };
@@ -667,10 +674,15 @@
     drawWave();
   }
 
+  let pulseAnimationTimer;
   function onBeat(beat) {
     diag.lastBeatAt = beat.t;
-    $('lens').classList.add('beat');
-    setTimeout(() => { $('lens').classList.remove('beat'); }, 120);
+    if (!reduceMotion.matches) {
+      const lens = $('lens');
+      lens.classList.add('beat');
+      clearTimeout(pulseAnimationTimer);
+      pulseAnimationTimer = setTimeout(() => lens.classList.remove('beat'), 300);
+    }
     // "live" = a few clean, regular beats in a row. Until then the big
     // screen isn't fed, so its heart doesn't twitch on a finger still settling
     const d = current();
@@ -906,7 +918,8 @@
     let min = Infinity, max = -Infinity;
     for (const s of sig) if (s.t >= t0) { min = Math.min(min, s.v); max = Math.max(max, s.v); }
     if (max <= min) return;
-    wctx.strokeStyle = '#365442'; wctx.lineWidth = 2.5; wctx.lineJoin = 'round'; wctx.beginPath();
+    wctx.strokeStyle = useScreenLight ? '#365442' : '#c4d2c6';
+    wctx.lineWidth = 2.5; wctx.lineJoin = 'round'; wctx.beginPath();
     let first = true;
     for (const s of sig) {
       if (s.t < t0) continue;
@@ -916,7 +929,7 @@
     }
     wctx.stroke();
     // beat markers
-    wctx.fillStyle = '#c98a3a';
+    wctx.fillStyle = useScreenLight ? '#9c5c1b' : '#efad67';
     for (const bt of current().beats) if (bt >= t0) { wctx.beginPath(); wctx.arc(((bt - t0) / 5000) * W, 6, 3.5, 0, Math.PI * 2); wctx.fill(); }
   }
 
@@ -932,7 +945,7 @@
     if (!active || !coach.flooded) hideScreenSync();
     if (!mine) return false;
     $('coachbond').textContent = coach.bond + '%';
-    $('coachfill').style.width = coach.bond + '%';
+    $('coachfill').style.transform = `scaleX(${coach.bond / 100})`;
     $('coachtext').textContent = mine.text || '';
     $('coachhist').textContent = historyLine;
     const b = Array.isArray(mine.breaths) ? mine.breaths : [];
@@ -942,18 +955,26 @@
   if (!room) setInterval(renderCoach, 1000);
 
   // breathing guide: the same rhythm as the big screen, from the server clock
-  function drawGuide() {
-    if (room) return; // the online session draws its own
-    const el = $('guide');
-    el.style.display = guide.on ? '' : 'none';
-    if (guide.on) {
-      const ph = breathPhase(guide, net.serverNow());
-      $('guidetext').textContent = ph.inhale ? 'breathe in…' : 'breathe out…';
-      $('guidefill').style.width = (ph.size * 100).toFixed(1) + '%';
-    }
-    requestAnimationFrame(drawGuide);
+  const guideSection = $('guide');
+  const guideText = $('guidetext');
+  const guideRing = $('phoneBreathRing');
+  let guideFrame = 0;
+
+  function syncGuide() {
+    guideSection.hidden = !guide.on;
+    if (!guide.on) {
+      cancelAnimationFrame(guideFrame);
+      guideFrame = 0;
+    } else if (!guideFrame) drawGuide();
   }
-  drawGuide();
+
+  function drawGuide() {
+    const ph = breathPhase(guide, net.serverNow());
+    const phase = ph.inhale ? 'Breathe in…' : 'Breathe out…';
+    if (guideText.textContent !== phase) guideText.textContent = phase;
+    if (!reduceMotion.matches) guideRing.style.transform = `scale(${(0.62 + 0.38 * ph.size).toFixed(3)})`;
+    guideFrame = requestAnimationFrame(drawGuide);
+  }
 
   // The fundamental stays steady while the circle opens and closes the overtones.
   let cueTone = store.get('cueTone') === true;

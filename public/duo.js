@@ -469,7 +469,7 @@
     duoOn = false;
     $('duo').hidden = true;
     document.body.classList.remove('duo-on', 'duo-in');
-    document.querySelector('meta[name=theme-color]').content = '#f5f3eb';
+    document.querySelector('meta[name=theme-color]').content = document.body.classList.contains('screenlight') ? '#fff' : '#1f3029';
   });
   let msTimer = null;
   function milestone(text) {
