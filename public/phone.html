@@ -94,7 +94,7 @@
 </div>
 <header class="appbar">
   <span class="appbar-title">Heart Sync</span>
-  <div class="seg" role="group" aria-label="Which heart is this phone"><button id="pA" type="button">A</button><button id="pB" type="button">B</button></div>
+  <span id="playerTag" class="player-tag"></span>
   <button id="settingsOpen" class="iconbtn" type="button" aria-label="Settings">
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
   </button>
@@ -170,6 +170,8 @@
     <div id="coachhist"></div>
     <div id="coachdots"></div>
   </div>
+  <!-- after a won round: name it for the leaderboard (optional, leaderboard.js) -->
+  <section id="lbCard" class="lb-card" hidden aria-label="Leaderboard"></section>
   <div id="wavecard"><canvas id="wave" width="480" height="70" aria-label="Your live pulse wave"></canvas></div>
   <div class="camopts">
     <button id="screenlight" class="quiet" type="button">No torch? Use front camera + screen light</button>
@@ -258,6 +260,7 @@
   <p id="duoFinaleTime"></p>
   <p id="duoFinaleJourney"></p>
   <p id="duoFinaleHistory"></p>
+  <section id="duoLb" class="lb-card" hidden aria-label="Leaderboard"></section>
   <canvas id="duoCard" class="summary-card" width="1080" height="1350" aria-label="Your session: both heart-rate waves, the best stretch together and the breaths you followed"></canvas>
   <div class="finale-actions"><button id="duoSave" class="big ghost" type="button">Save image</button><button id="duoAgain" class="big light" type="button">Breathe again</button></div>
 </div>
@@ -282,6 +285,7 @@
   </div>
   <section class="sheet-section">
     <h3>Session</h3>
+    <div class="seg-row"><span>This phone is heart</span><div class="seg" role="group" aria-label="Which heart is this phone"><button id="pA" type="button">A</button><button id="pB" type="button">B</button></div></div>
     <button type="button" class="secondary" data-end-health hidden>End Apple Health reading</button>
     <button id="rescan" class="secondary" type="button">Scan a different code</button>
     <button id="leaveOnline" class="secondary" type="button">Leave the online session</button>
@@ -329,7 +333,7 @@
     document.body.classList.toggle('welcoming', welcome);
     if (welcome) document.querySelector('meta[name=theme-color]').content = '#1f3029';
     const online = !welcome && /^[A-Z0-9]{4,8}$/.test(new URLSearchParams(location.search).get('room') || '');
-    const files = welcome ? ['summary.js', 'welcome.js'] : online ? ['bond.js', 'summary.js', 'phone.js', 'hearts-fx.js', 'duo.js'] : ['summary.js', 'phone.js'];
+    const files = welcome ? ['summary.js', 'welcome.js'] : online ? ['bond.js', 'summary.js', 'leaderboard.js', 'phone.js', 'hearts-fx.js', 'duo.js'] : ['summary.js', 'leaderboard.js', 'phone.js'];
     for (const f of files) {
       const s = document.createElement('script');
       s.src = f; s.async = false; // run in this order

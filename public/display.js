@@ -536,6 +536,7 @@
         `Breaths followed: A ${finale.followed.A[0]} of ${finale.followed.A[1]}, B ${finale.followed.B[0]} of ${finale.followed.B[1]}`].filter(Boolean).join(' · ');
       el.hidden = false;
       requestAnimationFrame(() => el.classList.add('on'));
+      refreshBoard();
     }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 300 : 3600);
     if (rec) rec.event('finish', { seconds: Math.round(finale.ms / 1000) });
     logEvent('finish', { ms: finale.ms, t0: finale.t0, t1: finale.t1 });
@@ -543,7 +544,22 @@
     if (musicOn) playCue('bloom'); // the soundscape swells too
     sendCoach();
   }
-  function hideFinale() { clearTimeout(startFinale.timer); finaleShown = false; const el = $('finale'); el.classList.remove('on'); el.hidden = true; }
+  // the leaderboard under the ending: a phone may name this round, so look again every few seconds
+  const LEVEL_LABEL = { gentle: 'Gentle', normal: 'Normal', deep: 'Deep' };
+  let boardTimer = 0;
+  async function refreshBoard() {
+    clearTimeout(boardTimer);
+    if (!finaleShown || !finale || !window.Leaderboard || sim) return;
+    const shown = finale, id = `${match || 'screen'}-${finale.id}`;
+    const entries = await Leaderboard.get(level);
+    if (finale !== shown || !finaleShown) return;
+    const mine = entries.some((e) => e.id === id);
+    $('finaleBoard').innerHTML = `<div class="lb-head"><b>Leaderboard</b><span>${LEVEL_LABEL[level] || level} · fastest to sync</span></div>` +
+      (mine ? '' : '<p class="lb-hint">Want your names up here? Name this round on your phone.</p>') +
+      (entries.length ? Leaderboard.listHtml(entries, id) : '');
+    boardTimer = setTimeout(refreshBoard, 3000);
+  }
+  function hideFinale() { clearTimeout(boardTimer); $('finaleBoard').innerHTML = ''; clearTimeout(startFinale.timer); finaleShown = false; const el = $('finale'); el.classList.remove('on'); el.hidden = true; }
   function finaleBeat() {
     const h = $('finaleHeart');
     h.classList.remove('beat'); void h.offsetWidth; h.classList.add('beat');

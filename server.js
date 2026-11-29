@@ -19,6 +19,7 @@
 //             reconnect (with resend: true; resent beats are not passed on). See RECORDINGS.md.
 //   POST /upload {kind:'lab', ...}             a Lab run (lab.js); 200 once stored
 //   GET /recordings[?format=json | ?name=...]  list / index / download one session
+//   GET /leaderboard[?level=...]  POST /leaderboard {id, name, ms, level, mode}   named rounds (lib/leaderboard.js)
 //   display-> {type:'guide', on, rate}          breathing guide (rate = breaths/min)
 //   display-> {type:'mark', label}              marks a moment in the recording
 //   display-> {type:'coach', bond, stage, flooded, A:{text, breaths}, B:{...}}   relayed to the phones (not recorded)
@@ -156,9 +157,34 @@ function uploadHttp(req, res) {
   });
 }
 
+// ---- leaderboard: rounds a pair chose to name (lib/leaderboard.js), kept in a JSON file
+const LB = require('./lib/leaderboard.js');
+const LB_FILE = process.env.LB_FILE || path.join(__dirname, 'leaderboard.json');
+let lbList = [];
+try { lbList = JSON.parse(fs.readFileSync(LB_FILE, 'utf8')); } catch (e) { lbList = []; }
+function leaderboardHttp(req, res, url) {
+  const json = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  if (req.method === 'GET') return json(200, { entries: LB.forLevel(lbList, url.searchParams.get('level')).slice(0, 50) });
+  if (req.method !== 'POST') return json(405, { error: 'GET or POST' });
+  let text = '';
+  req.on('data', (c) => { text += c; if (text.length > 4000) req.destroy(); });
+  req.on('end', () => {
+    let body; try { body = JSON.parse(text); } catch (e) { return json(400, { error: 'bad json' }); }
+    const entry = LB.clean(body);
+    if (typeof entry === 'string') return json(400, { error: entry });
+    lbList = LB.upsert(lbList, entry);
+    fs.writeFile(LB_FILE, JSON.stringify(lbList), (err) => {
+      if (err) return json(500, { error: 'not stored' });
+      console.log(`leaderboard: "${entry.name}" ${Math.round(entry.ms / 1000)} s (${entry.level})`);
+      json(200, LB.answer(lbList, entry));
+    });
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/recordings') return recordingsHttp(req, res, url);
+  if (url.pathname === '/leaderboard') return leaderboardHttp(req, res, url);
   if (url.pathname === '/upload' && req.method === 'POST') return uploadHttp(req, res);
 
   let file = url.pathname === '/' ? '/display.html' : url.pathname;

@@ -84,6 +84,18 @@ The same file draws the effects on a canvas behind the hearts, on the big screen
 
 The phone page shows where to place your fingertip, then opens a circular camera preview that should glow evenly red. The outer ring fills as the phone finds your pulse and turns green once the signal is steady. The heart above the BPM moves with each detected beat. When you pair with the big screen, the phone's breathing circle grows and shrinks on the same rhythm. Placement and lighting tips and the live waveform are below the reading. **Technical details** in Settings has the debug numbers.
 
+## Leaderboard (optional)
+
+After a won round, each phone offers to name the round ("No thanks" skips it). A named
+round goes on the board for its level, fastest time to sync first, and the big screen's
+ending shows the board live (it checks every 3 s), so the name appears there too. Online
+rounds can be named the same way; practice-alone rounds can't. Either phone can name the
+round; naming it again renames it.
+
+- `GET /leaderboard[?level=gentle|normal|deep]`: the board as JSON
+- Stored in `leaderboard.json` next to `server.js` locally (or `LB_FILE=...`), and in the
+  Durable Object on Cloudflare. Rules: `lib/leaderboard.js`.
+
 ## Big screen keys
 
 | Key | Does |

@@ -4,3 +4,4 @@ recordings/
 cloudflared
 .wrangler/
 .dev.vars
+leaderboard.json

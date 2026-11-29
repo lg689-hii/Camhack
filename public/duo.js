@@ -632,6 +632,12 @@
     $('duoFinaleJourney').textContent = journey(f);
     $('duoFinaleHistory').textContent = historyText;
     Summary.draw($('duoCard'), cardData());
+    // online rounds can go on the leaderboard too (not practice with the made-up partner)
+    const lb = $('duoLb');
+    if (lb && window.Leaderboard && !solo) {
+      Leaderboard.card(lb, { id: String(f.id).replace(/[^\w.:-]/g, '-'), ms: f.ms, level: f.level || S.level || 'normal', mode: 'online' });
+      lb.hidden = false;
+    } else if (lb) lb.hidden = true;
     const el = $('duoFinale');
     el.hidden = false;
     requestAnimationFrame(() => el.classList.add('on'));

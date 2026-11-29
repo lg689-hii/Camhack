@@ -159,6 +159,7 @@
     <p id="finaleTime"></p>
     <p id="finaleJourney"></p>
     <p id="finaleStats"></p>
+    <div id="finaleBoard" aria-live="polite"></div>
     <p class="finale-again">Press N or click anywhere to play again</p>
   </div>
   <div class="finale-side">
@@ -191,6 +192,12 @@
   #finale.on #finaleJourney, #finale.on #finaleStats { transition-delay: 2.1s; } #finale.on .finale-again { transition-delay: 3s; }
   #finale.on .finale-side { transition-delay: 2.6s; }
   #finale.on .finale-main > :not(#finaleHeart), #finale.on .finale-side { transform: none; opacity: 1; }
+  #finaleBoard { margin-top: 14px; width: min(420px, 80vw); text-align: left; }
+  #finale.on #finaleBoard { transition-delay: 2.4s; }
+  #finaleBoard:empty { display: none; }
+  #finaleBoard .lb-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font: 600 14px system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; opacity: .8; margin-bottom: 6px; }
+  #finaleBoard .lb-head span { font-weight: 400; text-transform: none; letter-spacing: 0; }
+  #finaleBoard .lb-hint { font-size: 15px; opacity: .7; margin: 0 0 6px; }
   #finaleStats { margin: 0; font-size: clamp(15px, 1.3vw, 19px); opacity: .8; }
   .finale-side { display: flex; flex-direction: column; align-items: center; gap: 14px; flex: none; }
   #finaleCard { height: min(78vh, 760px); width: auto; aspect-ratio: 1080 / 1350; border-radius: 18px; box-shadow: 0 24px 60px #0008; cursor: default; }
@@ -210,6 +217,7 @@
 <script src="music.js"></script>
 <script src="hearts-fx.js"></script>
 <script src="summary.js"></script>
+<script src="leaderboard.js"></script>
 <script src="display.js"></script>
 </body>
 </html>

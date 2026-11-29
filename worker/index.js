@@ -9,14 +9,16 @@
 //                   downloads one as .jsonl (same format as local recordings/*.jsonl,
 //                   see RECORDINGS.md; tools/fetch-recordings.js downloads them all)
 //   /upload      -> POST a Lab run (lab.js); 200 once stored
+//   /leaderboard -> GET the board, POST a named round (lib/leaderboard.js)
 import { DurableObject } from 'cloudflare:workers';
 import Recorder from '../lib/recorder.js';
+import LB from '../lib/leaderboard.js';
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === '/') return Response.redirect(`${url.origin}/display`, 302);
-    if (url.pathname === '/ws' || url.pathname === '/recordings' || url.pathname === '/upload') {
+    if (url.pathname === '/ws' || url.pathname === '/recordings' || url.pathname === '/upload' || url.pathname === '/leaderboard') {
       return env.ROOM.get(env.ROOM.idFromName('main')).fetch(request);
     }
     return env.ASSETS.fetch(request);
@@ -105,6 +107,21 @@ export class Room extends DurableObject {
       await this.flush();
       if (this.rec.pending()) return new Response('not stored, try again', { status: 503 });
       return Response.json({ ok: true });
+    }
+    if (url.pathname === '/leaderboard') {
+      const nocache = { 'Cache-Control': 'no-store' };
+      const list = (await this.ctx.storage.get('leaderboard')) || [];
+      if (request.method === 'GET') return Response.json({ entries: LB.forLevel(list, url.searchParams.get('level')).slice(0, 50) }, { headers: nocache });
+      if (request.method !== 'POST') return Response.json({ error: 'GET or POST' }, { status: 405 });
+      const text = await request.text();
+      if (text.length > 4000) return Response.json({ error: 'too big' }, { status: 413 });
+      let body;
+      try { body = JSON.parse(text); } catch (e) { return Response.json({ error: 'bad json' }, { status: 400 }); }
+      const entry = LB.clean(body);
+      if (typeof entry === 'string') return Response.json({ error: entry }, { status: 400 });
+      const next = LB.upsert(list, entry);
+      await this.ctx.storage.put('leaderboard', next);
+      return Response.json(LB.answer(next, entry), { headers: nocache });
     }
     return new Response('not found', { status: 404 });
   }

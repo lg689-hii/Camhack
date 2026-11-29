@@ -364,6 +364,7 @@
         }
       }
       if (!m.finale) historyLine = '';
+      showLeaderboard(m);
       if (renderCoach() && wasSynced && (enteredSync || newFinale)) {
         if (newFinale) playScreenSync('Synced!', (m[player] && m[player].text) || 'Your hearts beat as one');
         else playScreenSync('In sync', 'Your hearts are beating together. Hold it');
@@ -371,11 +372,23 @@
     }
   }
 
+  // the round was won: offer to name it for the leaderboard (either phone can)
+  function showLeaderboard(m) {
+    const el = $('lbCard');
+    if (!el || !window.Leaderboard) return;
+    if (!m.finale || replaced || !(stream || health)) { el.hidden = true; delete el.dataset.round; return; }
+    const id = `${match || 'screen'}-${m.finale.id}`;
+    if (el.dataset.round === id) return; // already shown (or skipped) for this round
+    Leaderboard.card(el, { id, ms: m.finale.ms, level: m.level || 'normal', mode: 'screen' });
+    el.hidden = false;
+  }
+
   function setPlayer(p) {
     player = p;
     if (!room) store.set('player', p);
     params.set('p', p);
     history.replaceState(null, '', '?' + params.toString());
+    $('playerTag').textContent = `Heart ${p}`;
     $('pA').classList.toggle('on', p === 'A');
     $('pB').classList.toggle('on', p === 'B');
     net.send(hello());
@@ -837,6 +850,18 @@
     return { msg: d.quality < 0.65 ? 'Got your pulse' : 'Got your pulse ❤', tips, ring: d.quality < 0.65 ? 'fair' : 'good', progress: 1 };
   }
 
+  // a calm screen once everything works: the set-up help (checklist, tips,
+  // wave, camera options) hides after 2 s of a good reading, and comes back
+  // at once when something needs fixing (CSS: .handset.settled)
+  let settledSince = 0;
+  function renderSettled(a) {
+    const good = !!stream && !replaced && !cameraError && finger && align.ok &&
+      (a.ring === 'good' || a.ring === 'fair') && a.tips.every((t) => t.kind === 'ok');
+    const now = performance.now();
+    if (!good) settledSince = 0; else if (!settledSince) settledSince = now;
+    document.body.classList.toggle('settled', good && now - settledSince > 2000);
+  }
+
   const RING_COLOURS = { idle: 'transparent', finding: 'var(--info)', bad: 'var(--warn)', fair: 'var(--info)', good: 'var(--ok)' };
   const CIRC = 2 * Math.PI * 45;
   let lastTipsHtml = '';
@@ -863,6 +888,7 @@
     const html = a.tips.slice(0, 3).map((t) => `<li class="${t.kind}"><span class="ic" aria-hidden="true"></span><span>${t.text}</span></li>`).join('');
     if (html !== lastTipsHtml) { $('tips').innerHTML = html; lastTipsHtml = html; } // don't flicker
     renderAlign();
+    renderSettled(a);
     if (room) emit('advice', { msg: a.msg, tip: a.hint || (a.tips[0] ? a.tips[0].text : ''), aligned: align.ok, ring: a.ring, finger, live, bpm: finger && d.bpm ? d.bpm : null });
     const fg = $('ringfg');
     fg.style.stroke = RING_COLOURS[a.ring];
