@@ -996,7 +996,7 @@
   renderCueButtons();
   window.HS.cues = () => cueTone;
 
-  // ---- the intro: three steps before the first session, shown once
+  // ---- the three-step intro at the start of each session
   let introStep = 0;
   function showIntro() {
     introStep = 0;
@@ -1011,12 +1011,14 @@
     $('introNext').textContent = introStep < steps.length - 1 ? 'Next' : "Let's begin";
   }
   function closeIntro() {
-    store.set('introSeen', true);
     $('intro').hidden = true;
     document.body.classList.remove('intro-on');
   }
   $('introNext').onclick = () => { if (introStep < 2) { introStep++; renderIntro(); } else closeIntro(); };
   $('introSkip').onclick = closeIntro;
   $('introAgain').onclick = () => { $('settings').close(); showIntro(); };
-  if (!store.get('introSeen') && !fakeBpm) showIntro();
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) showIntro();
+  });
+  showIntro();
 })();

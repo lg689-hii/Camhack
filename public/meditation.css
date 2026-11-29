@@ -700,7 +700,7 @@ button.online-choice:active,.online-choice.picked { transform:scale(.98); border
 .handset #guidetext { font-size:34px; line-height:1.1; }
 #duoBreath { font-size:clamp(28px,8.6vw,40px); letter-spacing:-.01em; }
 
-/* ---------- intro: three steps, shown once ---------- */
+/* ---------- three-step session intro ---------- */
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 #intro { position:fixed; inset:0; z-index:60; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:22px; color:var(--moon); text-align:center;
   padding:calc(var(--st,0px) + 56px) 28px calc(var(--sb,0px) + 28px); background:radial-gradient(90% 55% at 50% 30%,#2c4237 0%,transparent 70%),linear-gradient(#1b2a23,#121c17); }
