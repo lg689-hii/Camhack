@@ -58,7 +58,7 @@ Check a page load is complete: its `seq` runs 1..N with no gaps.
 
 ## Sessions
 
-One per big screen or online room. A new one starts after 2 minutes with
+One per big-screen match (`_screen-K7M2`) or online room (`_room-K7M2`). A new one starts after 2 minutes with
 nothing from a phone, and whenever the server restarts (e.g. a deploy).
 Names sort by time: `2026-11-28T14-03-22-118Z_screen`,
 `..._room-K7M2`, `..._lab`.

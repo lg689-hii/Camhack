@@ -33,20 +33,26 @@ const PIECE = 100000; // chars per stored value (the limit is 128 KiB)
 const PHONE_REC = new Set(['beat', 'status', 'samples', 'camera', 'device', 'score', 'event']);
 const DISPLAY_REC = new Set(['score', 'event', 'device', 'run']);
 const cleanRoom = (r) => (typeof r === 'string' && /^[A-Z0-9]{4,8}$/.test(r) ? r : '');
+const matchKey = (match) => (match ? 'M:' + match : ''); // which recording a big-screen match goes to
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.guide = { type: 'guide', on: false, rate: 6, t0: Date.now() };
+    // big-screen matches: each big screen has its own code (its QR codes
+    // carry ?m=K7M2); '' = the old shared match. Each has its own guide.
+    this.guides = new Map();
     this.rec = new Recorder();
     this.sidSocket = new Map(); // page load (sid) -> its socket, for acks
     this.flushTimer = null;
     this.flushing = Promise.resolve();
     this.pieceN = 0;
-    ctx.blockConcurrencyWhile(async () => {
-      const g = await ctx.storage.get('guide');
-      if (g) this.guide = g;
-    });
+  }
+  async guideOf(match) {
+    if (!this.guides.has(match)) {
+      const g = await this.ctx.storage.get(match ? 'guide:' + match : 'guide');
+      this.guides.set(match, g || { type: 'guide', on: false, rate: 6, t0: Date.now() });
+    }
+    return this.guides.get(match);
   }
 
   async fetch(request) {
@@ -178,16 +184,16 @@ export class Room extends DurableObject {
     return this.ctx.getWebSockets().filter((w) => w !== exclude).map((w) => ({ w, a: w.deserializeAttachment() || {} }));
   }
   send(ws, msg) { try { ws.send(JSON.stringify(msg)); } catch {} }
-  toDisplays(msg, exclude) {
+  toDisplays(match, msg, exclude) {
     const s = JSON.stringify(msg);
-    for (const { w, a } of this.sockets(exclude)) if (a.role === 'display') { try { w.send(s); } catch {} }
+    for (const { w, a } of this.sockets(exclude)) if (a.role === 'display' && (a.match || '') === match) { try { w.send(s); } catch {} }
   }
-  toEveryone(msg) {
+  toEveryone(match, msg) {
     const s = JSON.stringify(msg);
-    for (const { w, a } of this.sockets()) if (a.role === 'display' || (a.role === 'phone' && !a.room)) { try { w.send(s); } catch {} }
+    for (const { w, a } of this.sockets()) if ((a.role === 'display' || (a.role === 'phone' && !a.room)) && (a.match || '') === match) { try { w.send(s); } catch {} }
   }
-  presence(exclude, room = '') {
-    const all = this.sockets(exclude).filter(({ a }) => (a.room || '') === room);
+  presence(exclude, room = '', match = '') {
+    const all = this.sockets(exclude).filter(({ a }) => (a.room || '') === room && (room || (a.match || '') === match));
     const has = (p) => all.some(({ a }) => a.role === 'phone' && a.player === p);
     if (room) {
       // online room: the two phones are told about each other
@@ -196,12 +202,13 @@ export class Room extends DurableObject {
       this.record(obj, room);
       return;
     }
-    const msg = { type: 'presence', A: has('A'), B: has('B') };
-    this.toDisplays(msg, exclude);
-    this.record(msg);
+    const msg = { type: 'presence', A: has('A'), B: has('B'), match };
+    this.toDisplays(match, msg, exclude);
+    this.record(msg, matchKey(match));
   }
-  roomPhones(room, exclude) {
-    return this.sockets(exclude).filter(({ a }) => a.role === 'phone' && (a.room || '') === room);
+  // the phones of an online room, or (room '') of a big-screen match
+  roomPhones(room, exclude, match = '') {
+    return this.sockets(exclude).filter(({ a }) => a.role === 'phone' && (a.room || '') === room && (room || (a.match || '') === match));
   }
 
   async webSocketMessage(ws, raw) {
@@ -211,18 +218,21 @@ export class Room extends DurableObject {
     if (m.type === 'ping') return this.send(ws, { type: 'pong', c: m.c, s: Date.now() });
 
     if (m.type === 'hello') {
+      let room = '', match = cleanRoom(m.match);
       if (m.role === 'display') {
-        ws.serializeAttachment({ role: 'display' });
-        this.send(ws, this.guide);
-        this.record({ type: 'conn', role: 'display', up: true });
+        const before = ws.deserializeAttachment() || {};
+        ws.serializeAttachment({ role: 'display', match });
+        if (before.role === 'display' && (before.match || '') !== match) this.presence(undefined, '', before.match || '');
+        this.send(ws, await this.guideOf(match));
+        this.record({ type: 'conn', role: 'display', up: true, match }, matchKey(match));
       }
-      let room = '';
       if (m.role === 'phone') {
         const p = m.player === 'B' ? 'B' : 'A';
-        room = typeof m.room === 'string' && /^[A-Z0-9]{4,8}$/.test(m.room) ? m.room : '';
+        room = cleanRoom(m.room);
+        if (room) match = '';
         const key = String(m.key || '').slice(0, 40);
         const before = ws.deserializeAttachment() || {};
-        const inRoom = this.roomPhones(room, ws);
+        const inRoom = this.roomPhones(room, ws, match);
         if (room) {
           // nobody is waiting with this code
           if (m.join && !inRoom.length) return this.send(ws, { type: 'noroom', room });
@@ -238,18 +248,22 @@ export class Room extends DurableObject {
             try { w.close(1000, 'replaced'); } catch {}
           }
         }
-        ws.serializeAttachment({ role: 'phone', player: p, room, key });
-        this.record({ type: 'conn', role: 'phone', player: p, up: true, dev: key || String(m.dev || '').slice(0, 40) || undefined }, room);
-        if (before.role === 'phone' && (before.room || '') !== room) this.presence(undefined, before.room || '');
+        ws.serializeAttachment({ role: 'phone', player: p, room, match, key });
+        this.record({ type: 'conn', role: 'phone', player: p, up: true, match: match || undefined, dev: key || String(m.dev || '').slice(0, 40) || undefined }, room || matchKey(match));
+        if (before.role === 'phone' && ((before.room || '') !== room || (before.match || '') !== match)) this.presence(undefined, before.room || '', before.match || '');
         if (room) this.send(ws, { type: 'joined', room, player: p });
-        else this.send(ws, this.guide);
+        else this.send(ws, await this.guideOf(match));
       }
-      this.presence(undefined, room);
+      this.presence(undefined, room, match);
       return;
     }
 
     const a = ws.deserializeAttachment() || {};
-    const keyOf = (m) => (typeof m.room === 'string' ? cleanRoom(m.room) : a.room || '');
+    const keyOf = (m) => {
+      const room = typeof m.room === 'string' ? cleanRoom(m.room) : a.room || '';
+      if (room) return room;
+      return matchKey(typeof m.match === 'string' ? cleanRoom(m.match) : a.match || '');
+    };
     if (a.role === 'phone' && a.room) {
       // online room: the two phones talk to each other (all recorded)
       if (PHONE_REC.has(m.type) || m.type === 'sync' || m.type === 'ctl') {
@@ -268,32 +282,34 @@ export class Room extends DurableObject {
       const fresh = this.recordFrom(ws, keyOf(m), m, { role: 'phone', player: m.player || a.player });
       if (!fresh || m.resend) return; // already passed on the first time
       if (m.type === 'beat' || m.type === 'status') {
-        this.toDisplays({ ...m, player: a.player });
+        this.toDisplays(a.match || '', { ...m, player: a.player });
         // the other phone hears this heartbeat
         if (m.type === 'beat' && !m.filled) {
           const other = a.player === 'A' ? 'B' : 'A';
-          for (const { w, a: oa } of this.sockets(ws)) if (oa.role === 'phone' && !oa.room && oa.player === other) this.send(w, { type: 'partnerBeat', t: m.t });
+          for (const { w, a: oa } of this.roomPhones('', ws, a.match || '')) if (oa.player === other) this.send(w, { type: 'partnerBeat', t: m.t });
         }
       }
       return;
     }
 
     if (a.role === 'display') {
-      if (DISPLAY_REC.has(m.type)) { this.recordFrom(ws, '', m, { role: 'display' }); return; }
+      const match = a.match || '', rk = matchKey(match);
+      if (DISPLAY_REC.has(m.type)) { this.recordFrom(ws, rk, m, { role: 'display' }); return; }
       if (m.type === 'guide') {
         const rate = Math.max(3, Math.min(20, Number(m.rate) || 6));
         // restart the cycle on every change, so "breathe in" always comes first
-        this.guide = { type: 'guide', on: !!m.on, rate, t0: Date.now() };
-        await this.ctx.storage.put('guide', this.guide);
-        this.toEveryone(this.guide);
-        this.record(this.guide);
+        const g = { type: 'guide', on: !!m.on, rate, t0: Date.now() };
+        this.guides.set(match, g);
+        await this.ctx.storage.put(match ? 'guide:' + match : 'guide', g);
+        this.toEveryone(match, g);
+        this.record(g, rk);
       } else if (m.type === 'coach' || m.type === 'sessionCue') {
-        // the display's coaching, passed on to the phones (not recorded)
+        // the display's coaching, passed on to its phones (not recorded)
         const s = JSON.stringify(m);
         if (s.length > 4000) return;
-        for (const { w, a } of this.sockets()) if (a.role === 'phone' && !a.room) { try { w.send(s); } catch {} }
+        for (const { w } of this.roomPhones('', undefined, match)) { try { w.send(s); } catch {} }
       } else if (m.type === 'mark') {
-        this.record({ type: 'mark', label: String(m.label || 'mark').slice(0, 80) });
+        this.record({ type: 'mark', label: String(m.label || 'mark').slice(0, 80) }, rk);
       }
     }
   }
@@ -301,13 +317,13 @@ export class Room extends DurableObject {
   async webSocketClose(ws) {
     try { ws.close(); } catch {}
     const a = ws.deserializeAttachment() || {};
-    if (a.role === 'phone' || a.role === 'display') this.record({ type: 'conn', role: a.role, player: a.player, up: false }, a.role === 'phone' ? a.room || '' : '');
-    this.presence(ws, a.role === 'phone' ? a.room || '' : '');
+    if (a.role === 'phone' || a.role === 'display') this.record({ type: 'conn', role: a.role, player: a.player, up: false }, (a.role === 'phone' && a.room) || matchKey(a.match || ''));
+    this.presence(ws, a.role === 'phone' ? a.room || '' : '', a.match || '');
     await this.flush();
   }
 
   async webSocketError(ws) {
     const a = ws.deserializeAttachment() || {};
-    this.presence(ws, a.role === 'phone' ? a.room || '' : '');
+    this.presence(ws, a.role === 'phone' ? a.room || '' : '', a.match || '');
   }
 }

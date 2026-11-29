@@ -5,8 +5,10 @@
 //
 // Messages (JSON over WebSocket at /ws):
 //   any    -> {type:'ping', c}                  server -> {type:'pong', c, s}   (clock sync)
-//   phone  -> {type:'hello', role:'phone', player:'A'|'B'}
-//   display-> {type:'hello', role:'display'}
+//   phone  -> {type:'hello', role:'phone', player:'A'|'B', match}   joins that big screen only
+//             (each big screen makes a code and puts it in its QR codes: /phone?p=A&m=K7M2;
+//             no match = the old shared match)
+//   display-> {type:'hello', role:'display', match}   match = the big screen's own code (see below)
 //   phone  -> {type:'beat', t, bpm, quality, moved, sid, seq}    t is in SERVER time (ms)
 //   phone  -> {type:'status', finger, bpm, quality, torch, sid, seq}
 //   phone  -> {type:'samples', cols, data:[[t, r, g, b, coverage, saturated, finger], ...], sid, seq}   every camera frame, recorded only
@@ -94,7 +96,12 @@ function recordFrom(ws, key, m, extra) {
   return true;
 }
 // which session a phone's message belongs to (a resent message keeps its own room)
-const keyOf = (ws, m) => (typeof m.room === 'string' ? cleanRoom(m.room) : ws.room || '');
+const keyOf = (ws, m) => {
+  const room = typeof m.room === 'string' ? cleanRoom(m.room) : ws.room || '';
+  if (room) return room;
+  const match = typeof m.match === 'string' ? cleanRoom(m.match) : ws.match || '';
+  return match ? 'M:' + match : '';
+};
 const PHONE_REC = new Set(['beat', 'status', 'samples', 'camera', 'device', 'score', 'event']);
 const DISPLAY_REC = new Set(['score', 'event', 'device', 'run']);
 
@@ -166,28 +173,37 @@ const server = http.createServer(async (req, res) => {
 });
 
 const wss = new WebSocketServer({ server, path: '/ws' });
-const displays = new Set();
-const phones = { A: null, B: null };           // the big-screen room
+// Big-screen matches: each big screen makes its own code (?m=K7M2 on its QR
+// codes), and only the phones with that code join it. '' = the old shared
+// match (a phone link without ?m=).
+const matches = new Map();                     // code -> { code, displays, phones: {A, B}, guide }
 const rooms = new Map();                       // online rooms: code -> { A, B }
 const cleanRoom = (r) => (typeof r === 'string' && /^[A-Z0-9]{4,8}$/.test(r) ? r : '');
-const slotsOf = (room) => {
-  if (!room) return phones;
+function matchOf(code) {
+  code = cleanRoom(code);
+  if (!matches.has(code)) matches.set(code, { code, displays: new Set(), phones: { A: null, B: null }, guide: { type: 'guide', on: false, rate: 6, t0: Date.now() } });
+  return matches.get(code);
+}
+function dropMatchIfEmpty(M) { if (M.code && !M.displays.size && !M.phones.A && !M.phones.B) matches.delete(M.code); }
+const slotsOf = (room, match = '') => {
+  if (!room) return matchOf(match).phones;
   if (!rooms.has(room)) rooms.set(room, { A: null, B: null });
   return rooms.get(room);
 };
+// the recording a big-screen match goes to ('' keeps the old name)
+const matchKey = (match) => (match ? 'M:' + match : '');
 const alive = (w) => w && w.readyState === 1;
-let guide = { type: 'guide', on: false, rate: 6, t0: Date.now() };
 
 function send(ws, msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
-function toDisplays(msg) {
+function toDisplays(M, msg) {
   const s = JSON.stringify(msg);
-  for (const d of displays) if (d.readyState === 1) d.send(s);
+  for (const d of M.displays) if (d.readyState === 1) d.send(s);
 }
-function toEveryone(msg) {
-  toDisplays(msg);
-  for (const p of ['A', 'B']) send(phones[p], msg);
+function toEveryone(M, msg) {
+  toDisplays(M, msg);
+  for (const p of ['A', 'B']) send(M.phones[p], msg);
 }
-function presence(room = '') {
+function presence(room = '', match = '') {
   if (room) {
     const s = slotsOf(room);
     const msg = { type: 'presence', A: !!s.A, B: !!s.B, room };
@@ -195,12 +211,14 @@ function presence(room = '') {
     record(msg, room);
     return;
   }
-  const msg = { type: 'presence', A: !!phones.A, B: !!phones.B };
-  toDisplays(msg);
-  record(msg);
+  const M = matchOf(match);
+  const msg = { type: 'presence', A: !!M.phones.A, B: !!M.phones.B, match: M.code };
+  toDisplays(M, msg);
+  record(msg, matchKey(M.code));
 }
 
 wss.on('connection', (ws) => {
+  ws.match = '';
   ws.on('message', (buf) => {
     let m;
     try { m = JSON.parse(buf); } catch { return; }
@@ -209,16 +227,20 @@ wss.on('connection', (ws) => {
 
     if (m.type === 'hello') {
       if (m.role === 'display') {
-        displays.add(ws); ws.role = 'display';
-        record({ type: 'conn', role: 'display', up: true });
-        send(ws, guide);
-        presence();
+        const match = cleanRoom(m.match);
+        if (ws.role === 'display' && ws.match !== match) { const was = matchOf(ws.match); was.displays.delete(ws); dropMatchIfEmpty(was); }
+        const M = matchOf(match);
+        M.displays.add(ws); ws.role = 'display'; ws.match = match;
+        record({ type: 'conn', role: 'display', up: true, match }, matchKey(match));
+        send(ws, M.guide);
+        presence('', match);
       }
       if (m.role === 'phone') {
         const p = m.player === 'B' ? 'B' : 'A';
         const room = cleanRoom(m.room);
+        const match = room ? '' : cleanRoom(m.match);
         const key = String(m.key || '').slice(0, 40);
-        const slots = slotsOf(room);
+        const slots = slotsOf(room, match);
         if (room) {
           // nobody is waiting with this code
           if (m.join && !alive(slots.A) && !alive(slots.B)) { if (!slots.A && !slots.B) rooms.delete(room); return send(ws, { type: 'noroom', room }); }
@@ -226,9 +248,9 @@ wss.on('connection', (ws) => {
           const holder = slots[p];
           if (alive(holder) && holder !== ws && holder.key && holder.key !== key) return send(ws, { type: p === 'A' ? 'taken' : 'full', room });
         }
-        if (ws.player && (ws.player !== p || ws.room !== room)) { // switched slot or room
-          const was = slotsOf(ws.room || '');
-          if (was[ws.player] === ws) { was[ws.player] = null; presence(ws.room || ''); }
+        if (ws.player && (ws.player !== p || ws.room !== room || ws.match !== match)) { // switched slot, room or match
+          const was = slotsOf(ws.room || '', ws.match);
+          if (was[ws.player] === ws) { was[ws.player] = null; presence(ws.room || '', ws.match); }
         }
         const old = slots[p];
         if (old && old !== ws) {
@@ -238,12 +260,12 @@ wss.on('connection', (ws) => {
           old.role = 'replaced';
           old.close();
         }
-        slots[p] = ws; ws.role = 'phone'; ws.player = p; ws.room = room; ws.key = key;
-        record({ type: 'conn', role: 'phone', player: p, up: true, dev: key || String(m.dev || '').slice(0, 40) || undefined }, room);
-        console.log(`phone ${p} connected${room ? ' to online room ' + room : ''}`);
+        slots[p] = ws; ws.role = 'phone'; ws.player = p; ws.room = room; ws.match = match; ws.key = key;
+        record({ type: 'conn', role: 'phone', player: p, up: true, match: match || undefined, dev: key || String(m.dev || '').slice(0, 40) || undefined }, room || matchKey(match));
+        console.log(`phone ${p} connected${room ? ' to online room ' + room : match ? ' to match ' + match : ''}`);
         if (room) send(ws, { type: 'joined', room, player: p });
-        else send(ws, guide);
-        presence(room);
+        else send(ws, matchOf(match).guide);
+        presence(room, match);
       }
       return;
     }
@@ -267,47 +289,54 @@ wss.on('connection', (ws) => {
       if (!PHONE_REC.has(m.type)) return;
       const fresh = recordFrom(ws, keyOf(ws, m), m, { role: 'phone', player: m.player || ws.player });
       if (!fresh || m.resend) return; // already passed on the first time
+      const M = matchOf(ws.match);
       if (m.type === 'beat' || m.type === 'status') {
-        toDisplays({ ...m, player: ws.player });
+        toDisplays(M, { ...m, player: ws.player });
         // the other phone hears this heartbeat
-        if (m.type === 'beat' && !m.filled) send(phones[ws.player === 'A' ? 'B' : 'A'], { type: 'partnerBeat', t: m.t });
+        if (m.type === 'beat' && !m.filled) send(M.phones[ws.player === 'A' ? 'B' : 'A'], { type: 'partnerBeat', t: m.t });
       }
       return;
     }
 
     if (ws.role === 'display') {
-      if (DISPLAY_REC.has(m.type)) { recordFrom(ws, '', m, { role: 'display' }); return; }
+      const M = matchOf(ws.match), rk = matchKey(ws.match);
+      if (DISPLAY_REC.has(m.type)) { recordFrom(ws, rk, m, { role: 'display' }); return; }
       if (m.type === 'guide') {
         const rate = Math.max(3, Math.min(20, Number(m.rate) || 6));
         // restart the cycle on every change, so "breathe in" always comes first
-        guide = { type: 'guide', on: !!m.on, rate, t0: Date.now() };
-        toEveryone(guide);
-        record(guide);
+        M.guide = { type: 'guide', on: !!m.on, rate, t0: Date.now() };
+        toEveryone(M, M.guide);
+        record(M.guide, rk);
       } else if (m.type === 'coach' || m.type === 'sessionCue') {
         const s = JSON.stringify(m);
         if (s.length > 4000) return;
-        for (const p of ['A', 'B']) if (phones[p] && phones[p].readyState === 1) phones[p].send(s);
+        for (const p of ['A', 'B']) if (alive(M.phones[p])) M.phones[p].send(s);
       } else if (m.type === 'mark') {
         const label = String(m.label || 'mark').slice(0, 80);
         console.log(`mark: ${label}`);
-        record({ type: 'mark', label });
+        record({ type: 'mark', label }, rk);
       }
     }
   });
 
   ws.on('close', () => {
-    displays.delete(ws);
-    if (ws.role === 'display') record({ type: 'conn', role: 'display', up: false });
+    if (ws.role === 'display') {
+      const M = matchOf(ws.match);
+      M.displays.delete(ws);
+      record({ type: 'conn', role: 'display', up: false }, matchKey(ws.match));
+      dropMatchIfEmpty(M);
+    }
     if (ws.role !== 'phone') return;
-    record({ type: 'conn', role: 'phone', player: ws.player, up: false }, ws.room || '');
     const room = ws.room || '';
-    const slots = slotsOf(room);
+    record({ type: 'conn', role: 'phone', player: ws.player, up: false }, room || matchKey(ws.match));
+    const slots = slotsOf(room, ws.match);
     if (slots[ws.player] === ws) {
       slots[ws.player] = null;
-      console.log(`phone ${ws.player} left${room ? ' online room ' + room : ''}`);
-      presence(room);
+      console.log(`phone ${ws.player} left${room ? ' online room ' + room : ws.match ? ' match ' + ws.match : ''}`);
+      presence(room, ws.match);
     }
     if (room && !slots.A && !slots.B) rooms.delete(room);
+    if (!room) dropMatchIfEmpty(matchOf(ws.match));
   });
 });
 

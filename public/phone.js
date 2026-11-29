@@ -14,6 +14,8 @@
   // online (no big screen): ?room=K7M2. The phones run the session between
   // themselves (duo.js); A created the code, B entered it.
   let room = /^[A-Z0-9]{4,8}$/.test(params.get('room') || '') ? params.get('room') : '';
+  // the big screen this phone belongs to (from its QR code: ?m=K7M2); '' = the old shared one
+  const match = room ? '' : (/^[A-Z0-9]{4,8}$/.test((params.get('m') || '').toUpperCase()) ? params.get('m').toUpperCase() : '');
   let joining = room && params.get('join') === '1'; // B's first hello: only if someone is waiting
   const deviceKey = store.get('key') || (() => { const k = Math.random().toString(36).slice(2, 12); store.set('key', k); return k; })();
   if (room) document.body.classList.add('online');
@@ -202,10 +204,10 @@
     guide: null,
   };
 
-  const hello = () => (room ? { type: 'hello', role: 'phone', player, room, key: deviceKey, join: joining || undefined } : { type: 'hello', role: 'phone', player, dev: deviceKey });
+  const hello = () => (room ? { type: 'hello', role: 'phone', player, room, key: deviceKey, join: joining || undefined } : { type: 'hello', role: 'phone', player, match, dev: deviceKey });
   const net = Net(hello, onMessage, (up) => { if (!up) { coach = null; updateScreenAudio(); } render(); emit('net', { up }); });
   window.HS.net = net;
-  net.rec({ type: 'device', page: 'phone', dev: deviceKey, player, room, ua: navigator.userAgent, app: !!nativeApp, screen: [screen.width, screen.height, devicePixelRatio], url: location.search });
+  net.rec({ type: 'device', page: 'phone', dev: deviceKey, player, room, match, ua: navigator.userAgent, app: !!nativeApp, screen: [screen.width, screen.height, devicePixelRatio], url: location.search });
   window.HS.rehello = () => net.send(hello());
 
   function onMessage(m) {
@@ -548,8 +550,8 @@
       // drawn, but the bond score skips it.
       const moved = beat.t - diag.movedAt < 1000;
       // net.rec: sent now AND kept until the server confirms it is stored
-      if (beat.filled) net.rec({ type: 'beat', player, room, t: beat.filled + net.offset, bpm: beat.bpm, quality: beat.quality, filled: true, moved, ch: channel }); // repaired missed beat
-      net.rec({ type: 'beat', player, room, t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality, moved, ch: channel, tl: Math.round(beat.t * 10) / 10 });
+      if (beat.filled) net.rec({ type: 'beat', player, room, match, t: beat.filled + net.offset, bpm: beat.bpm, quality: beat.quality, filled: true, moved, ch: channel }); // repaired missed beat
+      net.rec({ type: 'beat', player, room, match, t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality, moved, ch: channel, tl: Math.round(beat.t * 10) / 10 });
       if (beat.filled) emit('beat', { t: beat.filled + net.offset, bpm: beat.bpm, quality: beat.quality, filled: true, moved });
       emit('beat', { t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality, moved });
     }
@@ -739,18 +741,18 @@
       return;
     }
     if (rawBatch.length) {
-      net.rec({ type: 'samples', player, room, cols: SAMPLE_COLS, off: Math.round(net.offset * 10) / 10, rtt: net.rtt, data: rawBatch });
+      net.rec({ type: 'samples', player, room, match, cols: SAMPLE_COLS, off: Math.round(net.offset * 10) / 10, rtt: net.rtt, data: rawBatch });
       samplesSent += rawBatch.length;
       rawBatch = [];
     }
     // which camera and settings: recorded whenever they change
     if (stream) {
       const info = JSON.stringify({ label: (stream.getVideoTracks()[0] || {}).label || '', native: !!nativeOn, screenLight: !!useScreenLight, torch, app: nativeOn ? nativeStatus : null });
-      if (info !== lastCamInfo) { lastCamInfo = info; net.rec({ type: 'camera', player, room, ...JSON.parse(info) }); }
+      if (info !== lastCamInfo) { lastCamInfo = info; net.rec({ type: 'camera', player, room, match, ...JSON.parse(info) }); }
     }
     const d = current();
     const moved = performance.timeOrigin + performance.now() - diag.movedAt < 1500; // the finger shifted just now
-    net.rec({ type: 'status', player, room, finger, live, moved, bpm: finger && live ? d.bpm : null, quality: finger ? d.quality : 0, torch: useScreenLight ? 'screen' : torch, ch: channel, align: align.ok, hint: align.hint || undefined });
+    net.rec({ type: 'status', player, room, match, finger, live, moved, bpm: finger && live ? d.bpm : null, quality: finger ? d.quality : 0, torch: useScreenLight ? 'screen' : torch, ch: channel, align: align.ok, hint: align.hint || undefined });
     if (room) emit('status', { finger, live, moved, bpm: finger && live ? d.bpm : null, quality: finger ? d.quality : 0 });
     // remember this lens/light once it has given a clear pulse
     if (finger && live && d.quality > 0.6 && track()) {

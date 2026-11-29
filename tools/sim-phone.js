@@ -23,7 +23,7 @@ ws.on('message', (d) => {
   if (m.type === 'replaced') { console.log('another phone took this slot'); process.exit(0); }
 });
 ws.on('open', () => {
-  ws.send(JSON.stringify({ type: 'hello', role: 'phone', player }));
+  ws.send(JSON.stringify({ type: 'hello', role: 'phone', player, match: process.env.MATCH || '' })); // MATCH=K7M2: the big screen's code (shown under its QR codes)
   console.log(`fake phone ${player} at ${base} bpm -> ${url}`);
   const breathS = 4 + Math.random() * 1.5;
   let psi = Math.random() * 2 * Math.PI; // breathing phase

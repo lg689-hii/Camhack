@@ -20,6 +20,18 @@
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
   const sim = !!params.get('sim');
+  // ---- this big screen's own match: a code in its QR codes (/phone?p=A&m=K7M2),
+  // so phones join THIS screen only and several screens can run at once.
+  // ?m=K7M2 picks one; otherwise a new code, kept for this tab (a reload keeps it).
+  const match = (() => {
+    const ok = (c) => typeof c === 'string' && /^[A-Z0-9]{4,8}$/.test(c);
+    let c = (params.get('m') || '').toUpperCase();
+    if (!ok(c)) { try { c = sessionStorage.getItem('hs-match') || ''; } catch (e) {} }
+    if (!ok(c)) c = Array.from({ length: 4 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 31)]).join('');
+    try { sessionStorage.setItem('hs-match', c); } catch (e) {}
+    if (params.get('m') !== c) { params.set('m', c); history.replaceState(null, '', '?' + params.toString()); }
+    return c;
+  })();
   let skippedWelcome = false; // "Skip intro" on the title page
   if (sim) document.body.classList.remove('welcoming'); // the demo goes straight to the session
 
@@ -115,14 +127,17 @@
   // (made in the browser, so it works on Cloudflare and locally alike)
   for (const k of ['A', 'B']) {
     const q = qrcode(0, 'M');
-    q.addData(`${location.origin}/phone?p=${k}`);
+    const link = `${location.origin}/phone?p=${k}&m=${match}`;
+    q.addData(link);
     q.make();
     $('qr' + k).innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
     $('wqr' + k).innerHTML = $('qr' + k).innerHTML;
+    for (const a of document.querySelectorAll(`a[href="phone?p=${k}"]`)) a.href = link;
   }
+  { const cta = document.querySelector('.welcome-cta'); if (cta) cta.insertAdjacentHTML('beforeend', `<small class="match-code" style="display:block;opacity:.6;font-size:.7em;margin-top:.3em">match ${match}</small>`); }
 
   // A preview uses its own clock and cannot change a paired session.
-  const net = sim ? { serverNow: Date.now, send() {}, rec() {} } : Net({ type: 'hello', role: 'display' }, onMessage, (up) => {
+  const net = sim ? { serverNow: Date.now, send() {}, rec() {} } : Net({ type: 'hello', role: 'display', match }, onMessage, (up) => {
     if (up && params.has('guide') && !sentInitialGuide) { sentInitialGuide = true; setGuide(true, guide.rate); }
   });
   // ---- recording (RECORDINGS.md): what the big screen decided, kept on the
