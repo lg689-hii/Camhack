@@ -68,7 +68,7 @@
   };
   let guide = { on: false, rate: Number(params.get('guide')) || 6, t0: 0 };
   let wasFlooded = false;
-  let musicOn = false, ambient = null; // music.js soundscape, see "music" below
+  let musicOn = false, ambient = null, mix = null, phoneOutput = false; // music.js soundscape, see "music" below
   let round = 0;
   let showDebug = params.get('debug') === '1';
   const followOpts = {};
@@ -185,7 +185,7 @@
   setFxColours();
   new MutationObserver(setFxColours).observe(document.body, { attributes: true, attributeFilter: ['data-colour'] });
   clock.onBeat = (k) => {
-    if (soundOn && ac) playHeartbeatTone(ac, k, true);
+    if (soundOn) playCue(k);
     if (finale && finaleShown) { if (k === 'A') { finaleBeat(); finFx.beat('A'); } return; }
     fx.beat(k);
   };
@@ -270,7 +270,7 @@
       lastResult[k] = r ? r.good : null;
     }
     if (rec && (res.A || res.B)) rec.breath(evalCycle, res.A, res.B);
-    if (res.A && res.B && res.A.good && res.B.good) { lastTogether++; if (soundOn) ding(); } else lastTogether = 0;
+    if (res.A && res.B && res.A.good && res.B.good) { lastTogether++; if (soundOn) playCue('breath'); } else lastTogether = 0;
     evalCycle++;
   }
   function popUp(k) {
@@ -376,7 +376,7 @@
   let lastCoachSent = '', lastCoachAt = 0;
   function sendCoach() {
     const c = coach();
-    const msg = { type: 'coach', bond: c.pct, stage: c.stage, flooded: meter.flooded || !!finale, level, hold: Math.round(meter.hold * 100) / 100,
+    const msg = { type: 'coach', audio: phoneOutput ? { music: musicOn, track } : null, bond: c.pct, stage: c.stage, flooded: meter.flooded || !!finale, level, hold: Math.round(meter.hold * 100) / 100,
       finale: finale ? { id: finale.id, ms: Math.round(finale.ms) } : null,
       A: { text: c.per.A, breaths: breaths.A }, B: { text: c.per.B, breaths: breaths.B } };
     const s = JSON.stringify(msg);
@@ -476,7 +476,7 @@
     if (finale) { $('bond').textContent = 'In sync'; $('fill').style.width = '100%'; }
     document.body.classList.toggle('synced', meter.flooded || !!finale);
     $('flood').classList.toggle('on', meter.flooded || !!finale);
-    if (meter.flooded && !wasFlooded && !finale) { chime(); if (musicOn && ambient) ambient.bloom(); }
+    if (meter.flooded && !wasFlooded && !finale) { if (soundOn) playCue('chime'); if (musicOn) playCue('bloom'); }
     if (meter.flooded !== wasFlooded) logEvent(meter.flooded ? 'sync' : 'unsync', { bond: Math.round(meter.bond * 100) / 100 });
     if (rec && meter.flooded !== wasFlooded) rec.event(meter.flooded ? 'sync' : 'unsync', { bond: Math.round(meter.bond * 100) / 100 });
     wasFlooded = meter.flooded;
@@ -517,7 +517,7 @@
     if (rec) rec.event('finish', { seconds: Math.round(finale.ms / 1000) });
     logEvent('finish', { ms: finale.ms, t0: finale.t0, t1: finale.t1 });
     finaleChime();
-    if (typeof musicOn !== 'undefined' && musicOn && ambient) ambient.bloom(); // the soundscape swells too
+    if (musicOn) playCue('bloom'); // the soundscape swells too
     sendCoach();
   }
   function hideFinale() { clearTimeout(startFinale.timer); finaleShown = false; const el = $('finale'); el.classList.remove('on'); el.hidden = true; }
@@ -528,14 +528,10 @@
   // the ending chime plays even with the heartbeat sound off; browsers only
   // allow sound after the page has been clicked or a key pressed, so get the
   // audio ready on the first interaction
-  function ensureAudio() {
-    try { if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) {}
-  }
   document.addEventListener('pointerdown', ensureAudio, { once: true });
   document.addEventListener('keydown', ensureAudio, { once: true });
   function finaleChime() {
-    if (!ac) return;
-    const was = soundOn; soundOn = true; chime(); soundOn = was;
+    playCue('chime');
   }
   $('finaleSave').addEventListener('click', async (e) => {
     e.stopPropagation();
@@ -553,7 +549,7 @@
     const el = $('milestone');
     el.textContent = text; el.classList.add('on');
     clearTimeout(msTimer); msTimer = setTimeout(() => el.classList.remove('on'), 2500);
-    if (soundOn) ding(660);
+    if (soundOn) playCue('milestone');
   }
   function resetRound() {
     logEvent('reset');
@@ -874,27 +870,12 @@
     if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
     if (ac.state === 'suspended') ac.resume();
   }
-  function ding(freq = 880) {
-    if (!soundOn || !ac) return;
-    const t = ac.currentTime;
-    const o = ac.createOscillator(), g = ac.createGain();
-    o.type = 'sine'; o.frequency.value = freq;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.08, t + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
-    o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 0.85);
-  }
-  function chime() {
-    if (!soundOn || !ac) return;
-    const t = ac.currentTime;
-    [261.6, 329.6, 392.0, 523.3].forEach((freq, i) => {
-      const o = ac.createOscillator(), g = ac.createGain();
-      o.type = 'sine'; o.frequency.value = freq;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.12, t + 0.4 + i * 0.15);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 4);
-      o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 4.1);
-    });
+  function playCue(cue) {
+    if (phoneOutput) net.send({ type: 'sessionCue', cue });
+    else if (ac) {
+      if (!mix) mix = new SessionSound(ac, track);
+      mix.play(cue);
+    }
   }
 
   function toggleGuide() {
@@ -904,11 +885,26 @@
   }
   // ---- music: a generated soundscape that breathes with the guide (music.js)
   const track = /^[\w.-]+\.(mp3|ogg|wav|m4a)$/i.test(params.get('track') || '') ? params.get('track') : null;
+  function updateMusic() {
+    if (!phoneOutput && musicOn) {
+      ensureAudio();
+      if (!mix) mix = new SessionSound(ac, track);
+      ambient = mix.ambient;
+      ambient.start();
+    } else if (ambient) ambient.stop();
+    sendCoach();
+  }
+  $('outputLabel').hidden = sim;
+  $('audioOutput').onchange = () => {
+    phoneOutput = $('audioOutput').value === 'phones';
+    if (mix) mix.close();
+    mix = ambient = null;
+    if (!phoneOutput) ensureAudio();
+    updateMusic();
+  };
   function toggleMusic() {
     musicOn = !musicOn;
-    ensureAudio();
-    if (!ambient) ambient = new Ambient(ac, { track });
-    if (musicOn) ambient.start(); else ambient.stop();
+    updateMusic();
     render();
   }
   $('musicToggle').addEventListener('click', toggleMusic);

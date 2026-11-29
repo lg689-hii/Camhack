@@ -147,7 +147,29 @@
       if (navigator.audioSession) navigator.audioSession.type = 'playback';
     } catch (e) {}
   }
-  document.addEventListener('pointerdown', () => { if (room) ensureAudio(); }, { once: true });
+  document.addEventListener('click', ensureAudio, { once: true });
+  let screenMix = null;
+  function updateScreenAudio() {
+    const route = !room && net.connected && !replaced && performance.now() - coachAt < 5000 && coach?.audio;
+    $('enableSessionAudio').hidden = !route || ac?.state === 'running';
+    const track = /^[\w.-]+\.(mp3|ogg|wav|m4a)$/i.test(route?.track || '') ? route.track : null;
+    if (screenMix && (!route || screenMix.ambient.track !== track)) {
+      screenMix.close();
+      screenMix = null;
+    }
+    if (!route || ac?.state !== 'running') return;
+    if (!screenMix) screenMix = new SessionSound(ac, track);
+    const music = screenMix.ambient;
+    if (route.music && !music.on) music.start();
+    if (!route.music && music.on) music.stop();
+    if (music.on) {
+      const ph = guide.on ? breathPhase(guide, net.serverNow() + 800) : null;
+      music.update({ guideOn: !!ph, size: ph?.size, inhale: ph?.inhale, bond: coach.bond / 100 });
+    }
+  }
+  $('enableSessionAudio').onclick = ensureAudio;
+  setInterval(updateScreenAudio, 150);
+  window.addEventListener('pagehide', () => { screenMix?.close(); screenMix = null; coach = null; });
   function playPartnerBeat() {
     if (soundOn && ac) playHeartbeatTone(ac, player === 'A' ? 'B' : 'A');
   }
@@ -181,7 +203,7 @@
   };
 
   const hello = () => (room ? { type: 'hello', role: 'phone', player, room, key: deviceKey, join: joining || undefined } : { type: 'hello', role: 'phone', player, dev: deviceKey });
-  const net = Net(hello, onMessage, (up) => { render(); emit('net', { up }); });
+  const net = Net(hello, onMessage, (up) => { if (!up) { coach = null; updateScreenAudio(); } render(); emit('net', { up }); });
   window.HS.net = net;
   net.rec({ type: 'device', page: 'phone', dev: deviceKey, player, room, ua: navigator.userAgent, app: !!nativeApp, screen: [screen.width, screen.height, devicePixelRatio], url: location.search });
   window.HS.rehello = () => net.send(hello());
@@ -198,7 +220,8 @@
       return; // everything else in an online session is handled by duo.js
     }
     if (m.type === 'guide') guide = m;
-    if (m.type === 'coach') { coach = m; coachAt = performance.now(); renderCoach(); }
+    if (m.type === 'coach') { coach = m; coachAt = performance.now(); updateScreenAudio(); renderCoach(); }
+    if (m.type === 'sessionCue' && !replaced && performance.now() - coachAt < 5000) screenMix?.play(m.cue);
     if (m.type === 'replaced') { replaced = true; render(); }
     if (m.type === 'coach') {
       wasSynced = !!m.flooded;

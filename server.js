@@ -283,7 +283,7 @@ wss.on('connection', (ws) => {
         guide = { type: 'guide', on: !!m.on, rate, t0: Date.now() };
         toEveryone(guide);
         record(guide);
-      } else if (m.type === 'coach') {
+      } else if (m.type === 'coach' || m.type === 'sessionCue') {
         const s = JSON.stringify(m);
         if (s.length > 4000) return;
         for (const p of ['A', 'B']) if (phones[p] && phones[p].readyState === 1) phones[p].send(s);

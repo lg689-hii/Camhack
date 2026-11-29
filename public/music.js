@@ -45,6 +45,7 @@
   class Ambient {
     constructor(ac, opts = {}) {
       this.ac = ac;
+      this.output = opts.output || ac.destination;
       this.track = opts.track || null;
       this.on = false;
       this.nodes = null;
@@ -57,7 +58,7 @@
       n.master = keep(ac.createGain()); n.master.gain.value = 0.0001;
       const comp = keep(ac.createDynamicsCompressor());
       comp.threshold.value = -8; comp.ratio.value = 4; // only catches peaks (the bloom), so the breath swell isn't flattened
-      n.master.connect(comp); comp.connect(ac.destination);
+      n.master.connect(comp); comp.connect(this.output);
       n.reverb = keep(ac.createConvolver()); n.reverb.buffer = impulse(ac);
       const wet = keep(ac.createGain()); wet.gain.value = 0.55;
       n.reverb.connect(wet); wet.connect(n.master);

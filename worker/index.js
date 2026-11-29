@@ -287,7 +287,7 @@ export class Room extends DurableObject {
         await this.ctx.storage.put('guide', this.guide);
         this.toEveryone(this.guide);
         this.record(this.guide);
-      } else if (m.type === 'coach') {
+      } else if (m.type === 'coach' || m.type === 'sessionCue') {
         // the display's coaching, passed on to the phones (not recorded)
         const s = JSON.stringify(m);
         if (s.length > 4000) return;

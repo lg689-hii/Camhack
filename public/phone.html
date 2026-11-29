@@ -147,6 +147,7 @@
     <div class="al-hold"><div id="alignHold"></div></div>
   </div>
 
+  <button id="enableSessionAudio" class="secondary" hidden>Enable session audio</button>
   <div id="msg" role="status" aria-live="polite"></div>
   <ul id="tips"></ul>
   <button id="takeback" class="secondary" type="button" style="display:none">Use this phone instead</button>
@@ -293,6 +294,7 @@
 <script>/* no vibration anywhere: it shakes the camera and corrupts the pulse */ try { navigator.vibrate = () => false; } catch (e) {}</script>
 <script src="ppg.js"></script>
 <script src="net.js"></script>
+<script src="music.js"></script>
 <script src="heartbeat.js"></script>
 <script src="appearance.js"></script>
 <script>
