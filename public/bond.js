@@ -462,10 +462,10 @@
   const LEVELS = {
     // timed with the guide scoring: pairs who follow the guide from the start
     // win in about 40 s (Gentle), 1 min (Normal), 1 min 15 (Deep); the hold is
-    // ~1, 2 and 2.5 breaths in a row in sync
+    // 10 s (one breath) at every level
     gentle: { label: 'Gentle', on: 0.85, off: 0.75, rate: 0.12, holdMs: 10000, cFull: 0.75 },
-    normal: { label: 'Normal', on: 0.9, off: 0.8, rate: 0.06, holdMs: 18000, cFull: 0.8 },
-    deep:   { label: 'Deep',   on: 0.9, off: 0.82, rate: 0.05, holdMs: 25000, cFull: 0.85 },
+    normal: { label: 'Normal', on: 0.9, off: 0.8, rate: 0.06, holdMs: 10000, cFull: 0.8 },
+    deep:   { label: 'Deep',   on: 0.9, off: 0.82, rate: 0.05, holdMs: 10000, cFull: 0.85 },
   };
   const levelOpts = (name) => { const l = LEVELS[name] || LEVELS.normal; const { label, ...o } = l; return o; };
 

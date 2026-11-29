@@ -25,7 +25,7 @@ function check(name, ok, info = '') { console.log(`${ok ? 'PASS' : 'FAIL'}  ${na
 }
 {
   const levels = Object.values(Bond.LEVELS);
-  check('levels: gentle is easier than deep', levels[0].holdMs < levels[2].holdMs && levels[0].on <= levels[2].on && levels[0].rate > levels[2].rate);
+  check('levels: gentle is easier than deep', levels[0].holdMs <= levels[2].holdMs && levels[0].on <= levels[2].on && levels[0].rate > levels[2].rate);
   const m = new Bond.BondMeter({});
   m.setLevel('deep');
   check('setLevel switches the meter', m.holdMs === Bond.LEVELS.deep.holdMs && m.opts.cFull === Bond.LEVELS.deep.cFull && m.rate === Bond.LEVELS.deep.rate);

@@ -86,7 +86,9 @@
   border:1.5px solid #efece180; background:radial-gradient(circle, #efece11c, #efece105 62%, transparent 70%); opacity:0; transform:scale(.62); transition:opacity .8s; }
 #breathring.on { opacity:1; }
 #breathtext { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); font:italic clamp(18px,2.6cqw,34px) var(--serif); white-space:nowrap; color:var(--moon); transition:opacity .8s; pointer-events:none; }
-.synced #breathtext { opacity:0; }
+.synced #breathtext { top:9%; font-size:clamp(16px,2.2cqw,28px); opacity:.9; } /* the guide keeps going while you hold */
+#flood b { font-weight:inherit; color:#abe5a6; }
+#flood .hold-left { font:600 .62em/1 "DM Sans",system-ui,sans-serif; font-variant-numeric:tabular-nums; padding:.3em .6em; margin-left:.3em; border-radius:999px; background:#abe5a622; color:#abe5a6; vertical-align:middle; }
 
 /* each heart sits on its side, drifts inwards as the bond grows, and meets the other when in sync */
 .heart-slot { position:absolute; top:50%; left:calc(var(--hx)*1cqw); width:calc(var(--hw)*1cqw); aspect-ratio:1; margin:calc(var(--hw)*-.5cqw) 0 0 calc(var(--hw)*-.5cqw);

@@ -686,12 +686,12 @@
     if (mergeT > 0.86 && !burstDone && synced) { burstDone = true; const cr = $('duoFx').getBoundingClientRect(); fx.burst(cx + st.left - cr.left, cy + st.top - cr.top); }
     if (!synced && mergeT < 0.2) burstDone = false;
     // breathing circle: three rings that open on the in-breath
-    ring.classList.toggle('on', !!g && !synced);
+    ring.classList.toggle('on', !!g && !S.finale);
     if (g) {
       const s = 0.56 + 0.44 * size;
       ring.style.transform = `translate(-50%,-50%) scale(${s.toFixed(4)})`;
       ring.style.setProperty('--b', size.toFixed(3));
-      $('duoBreath').textContent = synced ? '' : ph.inhale ? 'breathe in' : 'breathe out';
+      $('duoBreath').textContent = S.finale ? '' : ph.inhale ? 'breathe in' : 'breathe out';
     } else $('duoBreath').textContent = '';
     // the effects canvas is a little bigger than the stage, so glows and the shockwave aren't cut off
     const cr = $('duoFx').getBoundingClientRect(), ox = st.left - cr.left, oy = st.top - cr.top;

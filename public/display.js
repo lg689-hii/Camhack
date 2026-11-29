@@ -330,9 +330,9 @@
     } else if (meter.flooded) {
       stage = 3;
       const left = Math.max(1, Math.ceil((meter.holdMs - meter.held) / 1000));
-      main = 'In sync. Hold it there…';
-      sub = `Keep breathing together for ${left} more second${left === 1 ? '' : 's'}.`;
-      per.A = per.B = `In sync ❤ Hold it for ${left} s`;
+      main = 'In sync! Hold it, keep breathing';
+      sub = `Stay with the circle together for ${left} more second${left === 1 ? '' : 's'}.`;
+      per.A = per.B = `In sync ❤ Hold it, keep breathing: ${left} s`;
     } else if (L.breath === null && (L.spanMs || 0) < minSpan) {
       stage = 2;
       const left = Math.max(1, Math.ceil((minSpan - (L.spanMs || 0)) / 1000));
@@ -493,6 +493,10 @@
     if (finale) { $('bond').textContent = 'In sync'; $('fill').style.width = '100%'; }
     document.body.classList.toggle('synced', meter.flooded || !!finale);
     $('flood').classList.toggle('on', meter.flooded || !!finale);
+    if (holding) {
+      const left = Math.max(1, Math.ceil((meter.holdMs - meter.held) / 1000));
+      $('flood').innerHTML = `In sync · <b>hold it, keep breathing</b> <span class="hold-left">${left}s</span>`;
+    } else if (!finale) $('flood').textContent = 'In sync';
     if (meter.flooded && !wasFlooded && !finale) { if (soundOn) playCue('chime'); if (musicOn) playCue('bloom'); }
     if (meter.flooded !== wasFlooded) logEvent(meter.flooded ? 'sync' : 'unsync', { bond: Math.round(meter.bond * 100) / 100 });
     if (rec && meter.flooded !== wasFlooded) rec.event(meter.flooded ? 'sync' : 'unsync', { bond: Math.round(meter.bond * 100) / 100 });
