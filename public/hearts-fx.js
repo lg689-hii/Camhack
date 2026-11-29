@@ -382,8 +382,9 @@
   // A glowing heart-monitor trace, just for the look: each REAL beat (the
   // timestamps the phones sent) is drawn as a full ECG complex (P wave, sharp
   // QRS spike, T wave), scrolling right to left over the last spanMs, with a
-  // bright tip at "now". Both hearts share one baseline, so as they come into
-  // step their spikes start to line up. Not part of any score.
+  // bright tip at "now". By default both hearts share one baseline; with
+  // { split: true } each heart gets its own trace side by side (the first row
+  // in the left half, the second in the right). Not part of any score.
   // rows: [{ beats: [server ms], color: '#rrggbb' }], now: server ms
   function blip(dt) { // dt = ms since the R peak; about -0.4..1
     if (dt < -260 || dt > 480) return 0;
@@ -394,7 +395,7 @@
          - 0.38 * g(24, 9)      // S
          + 0.27 * g(270, 58);   // T
   }
-  function drawBeatLine(canvas, now, rows, spanMs = 5000) {
+  function drawBeatLine(canvas, now, rows, spanMs = 5000, opts = {}) {
     if (!canvas) return;
     const rr = canvas.getBoundingClientRect(), dpr = Math.min(2, root.devicePixelRatio || 1);
     const w = Math.round(rr.width * dpr), h = Math.round(rr.height * dpr);
@@ -404,16 +405,24 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const W = rr.width, H = rr.height;
     ctx.clearRect(0, 0, W, H);
-    const x0 = now - spanMs, step = Math.max(1.5, spanMs / W / 2);
+    const x0 = now - spanMs;
     const base = H * 0.64, amp = H * 0.56;
+    // each row's lane: the whole width, or its own half (with a gap between)
+    const gap = opts.split ? Math.min(48, W * 0.06) : 0;
+    const lane = (i) => (opts.split ? { L: i ? W / 2 + gap / 2 : 0, w: W / 2 - gap / 2 } : { L: 0, w: W });
     // faint monitor grid
     ctx.strokeStyle = 'rgba(239,236,225,0.05)'; ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let x = W - 0.5; x > 0; x -= 24) { ctx.moveTo(Math.round(x) + 0.5, 0); ctx.lineTo(Math.round(x) + 0.5, H); }
-    ctx.moveTo(0, Math.round(base) + 0.5); ctx.lineTo(W, Math.round(base) + 0.5);
+    for (let i = 0; i < (opts.split ? 2 : 1); i++) {
+      const { L, w: lw } = lane(i);
+      for (let x = L + lw - 0.5; x > L; x -= 24) { ctx.moveTo(Math.round(x) + 0.5, 0); ctx.lineTo(Math.round(x) + 0.5, H); }
+      ctx.moveTo(L, Math.round(base) + 0.5); ctx.lineTo(L + lw, Math.round(base) + 0.5);
+    }
     ctx.stroke();
     ctx.globalCompositeOperation = 'lighter';
-    rows.forEach((row) => {
+    rows.forEach((row, ri) => {
+      const { L, w: lw } = lane(ri);
+      const step = Math.max(1.5, Math.min(3, spanMs / lw / 2)); // fine enough to catch each sharp spike
       const bs = row.beats.filter((t) => t > x0 - 600 && t <= now + 300);
       const pts = [];
       let j = 0;
@@ -421,11 +430,11 @@
         while (j < bs.length - 1 && bs[j + 1] - t < 260) j++;
         let v = 0;
         for (let q = Math.max(0, j - 1); q <= Math.min(bs.length - 1, j + 1); q++) v += blip(t - bs[q]);
-        pts.push([(W * (t - x0)) / spanMs, base - v * amp]);
+        pts.push([L + (lw * (t - x0)) / spanMs, base - v * amp]);
       }
       if (pts.length < 2) return;
       const trail = (a) => {
-        const g = ctx.createLinearGradient(0, 0, W, 0);
+        const g = ctx.createLinearGradient(L, 0, L + lw, 0);
         g.addColorStop(0, hexAlpha(row.color, 0)); g.addColorStop(0.35, hexAlpha(row.color, 0.45 * a)); g.addColorStop(1, hexAlpha(row.color, a));
         return g;
       };

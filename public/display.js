@@ -907,7 +907,7 @@
     else waveGapReduction += Math.max(-step, Math.min(step, target - waveGapReduction));
     if (on) {
       const now = net.serverNow();
-      drawBeatLine($('beatline'), now, [{ beats: meter.beats.A, color: COL.A }, { beats: meter.beats.B, color: COL.B }]);
+      drawBeatLine($('beatline'), now, [{ beats: meter.beats.A, color: COL.A }, { beats: meter.beats.B, color: COL.B }], 5000, { split: true }); // A left, B right
       drawWaves(now, waveGapReduction);
     }
     requestAnimationFrame(animateWaves);
