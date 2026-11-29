@@ -65,7 +65,10 @@
   const toApp = (msg) => { try { window.webkit.messageHandlers.heartsync.postMessage(msg); } catch (e) {} };
   let nativeOn = false;           // the app's camera is running for us
   let nativeStatus = null;        // {lens, fps, exposure, iso, shutterMs, torch, lenses}
-  let nativeLens = store.get('nativeLens') || 'wide';
+  const fixedNativeLens = nativeApp && window.heartSyncNative.fixedPulseLens;
+  let nativeLens = fixedNativeLens || store.get('nativeLens') || 'wide';
+  const pulseLensPlacement = $('pulseLensPlacement');
+  if (fixedNativeLens === 'tele' && pulseLensPlacement) pulseLensPlacement.textContent = 'the torch and the camera directly below it';
   let lastPreview = 0;
 
   // HealthKit reports measured rates. Only the animation/relay clock interpolates beats.
@@ -399,7 +402,8 @@
   }
   function startNative() {
     if (stream && !stream.native) stream.getTracks().forEach((t) => t.stop());
-    const label = () => `iPhone ${nativeLens === 'ultra' ? 'ultra-wide' : 'main'} camera (app)`;
+    const lensNames = { wide: 'main', ultra: 'ultra-wide', tele: 'telephoto' };
+    const label = () => `iPhone ${lensNames[nativeLens] || lensNames.wide} camera (app)`;
     // a stand-in for the browser's camera stream, so the rest of the page
     // (tips, coaching, saved lens) works unchanged
     stream = { native: true, getTracks: () => [{ stop() {} }], getVideoTracks: () => [{ label: label(), getCapabilities: () => ({}), applyConstraints: async () => {} }] };
@@ -409,7 +413,7 @@
     live = false; finger = false;
     $('lens').classList.add('native');
     $('camname').textContent = 'using: ' + label() + ', 60 fps, exposure locks once your finger is on';
-    $('camswitch').style.display = nativeStatus && nativeStatus.lenses && nativeStatus.lenses.length > 1 ? '' : 'none';
+    $('camswitch').style.display = !fixedNativeLens && nativeStatus?.lenses?.length > 1 ? '' : 'none';
     toApp({ cmd: 'start', lens: nativeLens });
     nativeOn = true;
     airStart(); // the AirPods helper, if it is switched on
@@ -469,7 +473,7 @@
       nativeStatus = st;
       if (st.torch) torch = st.torch === 'on' ? 'on' : st.torch === 'none' ? 'not supported' : 'off';
       if (st.error) cameraFailed(new Error(st.error));
-      $('camswitch').style.display = !useScreenLight && st.lenses && st.lenses.length > 1 ? '' : 'none';
+      $('camswitch').style.display = !fixedNativeLens && !useScreenLight && st.lenses?.length > 1 ? '' : 'none';
       render();
     };
   }
@@ -506,7 +510,7 @@
   $('takeback').onclick = () => { replaced = false; net.reconnect(); render(); };
 
   const remLens = store.get('lens');
-  if (remLens && remLens.screen) {
+  if (!fixedNativeLens && remLens?.screen) {
     useScreenLight = true;
     document.body.classList.add('screenlight');
     $('screenlight').textContent = 'Back to rear camera + torch';
@@ -525,6 +529,7 @@
   $('camswitch').style.display = 'none';
   $('camswitch').onclick = () => {
     if (nativeApp && !useScreenLight) {
+      if (fixedNativeLens) return;
       const lenses = (nativeStatus && nativeStatus.lenses) || ['wide'];
       nativeLens = lenses[(lenses.indexOf(nativeLens) + 1) % lenses.length];
       store.set('nativeLens', nativeLens);

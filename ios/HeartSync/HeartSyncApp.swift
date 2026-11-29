@@ -15,7 +15,7 @@
 //
 // Bridge (web page <-> app):
 //   page -> app: window.webkit.messageHandlers.heartsync.postMessage(
-//                {cmd: 'start', lens: 'wide'|'ultra'} | {cmd: 'stop'})
+//                {cmd: 'start', lens: 'wide'|'ultra'|'tele'} | {cmd: 'stop'})
 //   app -> page: window.heartSyncNative.frames([[t_ms, r, g, b, coverage, saturatedRed], ...])
 //                window.heartSyncNative.status({lens, fps, exposure, iso, shutterMs, torch, lenses})
 
@@ -24,6 +24,7 @@ import WebKit
 import AVFoundation
 import UIKit
 import HealthKit
+import Darwin
 
 // Where the server lives. Change this if your Cloudflare address is different.
 let serverURL = "https://camhack.lg689.workers.dev"
@@ -80,7 +81,8 @@ struct PhoneWebView: UIViewRepresentable {
         let healthAvailable: Bool
         if #available(iOS 26.0, *) { healthAvailable = HKHealthStore.isHealthDataAvailable() }
         else { healthAvailable = false }
-        let flag = "window.heartSyncNative = Object.assign(window.heartSyncNative || {}, { available: true, version: 2, healthAvailable: \(healthAvailable) });"
+        let fixedLens = PulseCamera.fixedPulseLens.map { "'\($0)'" } ?? "null"
+        let flag = "window.heartSyncNative = Object.assign(window.heartSyncNative || {}, { available: true, version: 2, healthAvailable: \(healthAvailable), fixedPulseLens: \(fixedLens) });"
         config.userContentController.addUserScript(WKUserScript(source: flag, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.userContentController.add(WeakScriptHandler(context.coordinator), name: "heartsync")
 
@@ -204,12 +206,22 @@ final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
 
 final class PulseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     static let shared = PulseCamera()
+    static let fixedPulseLens: String? = {
+        var info = utsname()
+        guard uname(&info) == 0 else { return nil }
+        let model = withUnsafeBytes(of: &info.machine) {
+            String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
+        }
+        // On the iPhone 16 Pro the physical 5× telephoto sits directly below the torch.
+        return model == "iPhone17,1" ? "tele" : nil
+    }()
     weak var web: WKWebView?
 
     private let session = AVCaptureSession()
     private let sessionQueue = DispatchQueue(label: "heartsync.session")
     private let videoQueue = DispatchQueue(label: "heartsync.video", qos: .userInteractive)
     private var device: AVCaptureDevice?
+    private var torchDevice: AVCaptureDevice?
     private var running = false
     private var lensName = "wide"
 
@@ -222,6 +234,7 @@ final class PulseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
     private var batch: [[Double]] = []
     private var lastStatus: Double = 0
     private var frameTimes: [Double] = []
+    private var statusTorchDevice: AVCaptureDevice?
 
     func start(lens: String) {
         AVCaptureDevice.requestAccess(for: .video) { ok in
@@ -232,27 +245,39 @@ final class PulseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
 
     func stop() {
         sessionQueue.async {
-            guard self.running else { return }
-            if let d = self.device, d.hasTorch, (try? d.lockForConfiguration()) != nil {
-                d.torchMode = .off
-                d.unlockForConfiguration()
-            }
-            self.session.stopRunning()
-            self.running = false
+            self.stopCapture()
             self.videoQueue.async { self.fingerSince = nil; self.fingerLostSince = nil; self.locked = false; self.batch = [] }
         }
     }
 
-    private func configureAndRun(lens: String) {
-        if running { session.stopRunning(); running = false }
-        lensName = lens
-        // the ultra-wide lens if asked for (and present), otherwise the main wide lens
-        let wanted: AVCaptureDevice.DeviceType = lens == "ultra" ? .builtInUltraWideCamera : .builtInWideAngleCamera
-        guard let dev = AVCaptureDevice.default(wanted, for: .video, position: .back)
-                ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
-            videoQueue.async { self.status(extra: ["error": "no back camera"]) }; return
+    private func stopCapture() {
+        guard running else { return }
+        if let torchDevice, (try? torchDevice.lockForConfiguration()) != nil {
+            torchDevice.torchMode = .off
+            torchDevice.unlockForConfiguration()
         }
-        if dev.deviceType != wanted { lensName = "wide" }
+        session.stopRunning()
+        running = false
+    }
+
+    private func configureAndRun(lens: String) {
+        stopCapture()
+        let fixedLens = Self.fixedPulseLens
+        let requestedLens = fixedLens ?? (lens == "ultra" ? "ultra" : "wide")
+        let wanted: AVCaptureDevice.DeviceType
+        switch requestedLens {
+        case "tele": wanted = .builtInTelephotoCamera
+        case "ultra": wanted = .builtInUltraWideCamera
+        default: wanted = .builtInWideAngleCamera
+        }
+        let preferred = AVCaptureDevice.default(wanted, for: .video, position: .back)
+        let wideFallback = fixedLens == nil && wanted != .builtInWideAngleCamera
+        guard let dev = preferred ?? (wideFallback ? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) : nil) else {
+            let error = fixedLens == nil ? "no back camera" : "telephoto camera unavailable"
+            videoQueue.async { self.status(extra: ["error": error]) }
+            return
+        }
+        lensName = preferred == nil ? "wide" : requestedLens
         device = dev
 
         session.beginConfiguration()
@@ -295,13 +320,30 @@ final class PulseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
         session.startRunning()
         running = true
         // torch on after the session is running (more reliable)
-        if dev.hasTorch, (try? dev.lockForConfiguration()) != nil {
-            try? dev.setTorchModeOn(level: AVCaptureDevice.maxAvailableTorchLevel)
-            dev.unlockForConfiguration()
+        torchDevice = nil
+        if !enableTorch(on: dev), fixedLens != nil {
+            // Some camera inputs may not provide torch control. Keep capturing
+            // through the telephoto while requesting the shared LED via the main camera.
+            _ = enableTorch(on: AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back))
         }
-        videoQueue.async {
+        videoQueue.async { [torchDevice] in
+            self.statusTorchDevice = torchDevice
             self.fingerSince = nil; self.fingerLostSince = nil; self.locked = false; self.frameTimes = []
             self.status(extra: ["requestedFps": fps])
+        }
+    }
+
+    private func enableTorch(on device: AVCaptureDevice?) -> Bool {
+        guard let device, device.hasTorch else { return false }
+        torchDevice = device
+        guard device.isTorchAvailable, device.isTorchModeSupported(.on) else { return false }
+        do {
+            try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
+            try device.setTorchModeOn(level: AVCaptureDevice.maxAvailableTorchLevel)
+            return true
+        } catch {
+            return false
         }
     }
 
@@ -311,8 +353,7 @@ final class PulseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
         var bestArea = Int32.max
         for f in dev.formats {
             let dims = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
-            guard dims.width >= 320, let range = f.videoSupportedFrameRateRanges.first(where: { $0.maxFrameRate >= fps }) else { continue }
-            _ = range
+            guard dims.width >= 320, f.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= fps && fps <= $0.maxFrameRate }) else { continue }
             let area = dims.width * dims.height
             if area < bestArea { best = f; bestArea = area }
         }
@@ -425,11 +466,14 @@ final class PulseCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate 
         if let d = device {
             s["iso"] = Int(d.iso)
             s["shutterMs"] = (d.exposureDuration.seconds * 10000).rounded() / 10
-            s["torch"] = d.hasTorch ? (d.torchMode == .on ? "on" : "off") : "none"
         }
-        var lenses = ["wide"]
-        if AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .back) != nil { lenses.append("ultra") }
-        s["lenses"] = lenses
+        s["torch"] = statusTorchDevice.map { $0.isTorchActive ? "on" : "off" } ?? "none"
+        if let fixedLens = Self.fixedPulseLens {
+            s["lenses"] = [fixedLens]
+        } else {
+            let hasUltra = AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .back) != nil
+            s["lenses"] = hasUltra ? ["wide", "ultra"] : ["wide"]
+        }
         for (k, v) in extra { s[k] = v }
         let json = (try? JSONSerialization.data(withJSONObject: s)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         DispatchQueue.main.async { [weak self] in

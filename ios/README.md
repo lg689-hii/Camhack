@@ -8,7 +8,11 @@ A native shell that opens the phone page (`/phone`) full-screen, with native sen
 
 **After installing, check** (pulse screen → settings → technical details): the last line should read
 `app camera: wide · 60 fps · exposure locked · ISO … · shutter … ms` once your finger has been on for a second.
-If it says `auto` with your finger on, or fps is ~30, tell us. "Switch camera" toggles the main / ultra-wide lens (remembered). Everything inside it (the title page, the QR scanner, the pulse screen) comes from the server, so:
+If it says `auto` with your finger on, or fps is ~30, tell us.
+
+On **iPhone 16 Pro**, **Use camera** selects the physical 5× telephoto lens directly below the torch. Cover that lens and the torch with one fingertip. Technical details will show `app camera: tele`. On other iPhones that offer **Switch camera**, the app remembers your main or ultra-wide choice.
+
+The app loads the title page, QR scanner, and pulse screen from the server.
 
 - **A change to the web app** (anything in `public/`) reaches the iPhone app once it's on `main` and Cloudflare has redeployed (about a minute). Close the app (swipe it away) and open it again. The app clears its cache on every launch, so it always loads the newest version.
 - **Xcode is only needed** when something in `ios/` changes (this shell, the icon), or every 7 days with a free Apple ID.
