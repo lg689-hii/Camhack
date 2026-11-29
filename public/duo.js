@@ -165,7 +165,9 @@
   let level = LEVEL_NAMES.includes(levelParam) ? levelParam : LEVEL_NAMES.includes(store.get('level')) ? store.get('level') : 'normal';
   // scoring: 'guide' by default (see bond.js); ?mode=classic|trend for the older ways
   const modeParam = ['classic', 'trend', 'guide'].includes(params.get('mode')) ? { mode: params.get('mode') } : {};
-  const meter = host ? new Bond.BondMeter({ ...Bond.levelOpts(level), ...modeParam }) : null;
+  // fail-safe after 2 min (?assist=seconds, 0 = off): see display.js
+  const assistAfterMs = params.has('assist') ? Number(params.get('assist')) * 1000 : 120000;
+  const meter = host ? new Bond.BondMeter({ ...Bond.levelOpts(level), ...modeParam, assistAfterMs }) : null;
   if (meter) { meter.setLevel(level); S.level = level; }
   // dataMeter: the same scoring, but it doesn't stop when the round is won:
   // it keeps scoring every beat through the ending, for the recording.
@@ -269,7 +271,7 @@
     if (!host || solo) return;
     try {
       if (!S.startedAt) { sessionStorage.removeItem(SNAP); return; }
-      sessionStorage.setItem(SNAP, JSON.stringify({ at: net.serverNow(), S, bond: meter.bond, held: meter.held, flooded: meter.flooded,
+      sessionStorage.setItem(SNAP, JSON.stringify({ at: net.serverNow(), S, bond: meter.bond, held: meter.held, flooded: meter.flooded, liveMs: meter.liveMs,
         beats, timeline: timeline.samples, msSeq, reached: [...reached], finaleSeq }));
     } catch (e) {}
   }
@@ -280,7 +282,7 @@
       if (!z || Date.now() - z.at > 15 * 60000 || !z.S || !z.S.startedAt) return;
       S = { ...S, ...z.S };
       meter.setLevel(S.level || level); dataMeter.setLevel(S.level || level); level = S.level || level;
-      meter.bond = z.bond || 0; meter.held = z.held || 0; meter.flooded = !!z.flooded;
+      meter.bond = z.bond || 0; meter.held = z.held || 0; meter.flooded = !!z.flooded; meter.liveMs = z.liveMs || 0;
       for (const k of ['A', 'B']) beats[k] = (z.beats && z.beats[k]) || [];
       timeline.samples = z.timeline || [];
       msSeq = z.msSeq || 0; shownMs = msSeq; finaleSeq = z.finaleSeq || 0;

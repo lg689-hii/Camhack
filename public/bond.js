@@ -485,6 +485,11 @@
       this.off = opts.off ?? 0.8;      // ... and off below this one
       this.fade = opts.fade ?? 0.93;   // per 250 ms while a heart is quiet
       this.holdMs = opts.holdMs ?? 8000;
+      // fail-safe: after assistAfterMs of both hearts live in this round, the
+      // bond gets a floor that rises slowly (over assistRampMs) to 1, so every
+      // pair gets there in the end. 0 = off (the default, and for recordings).
+      this.assistAfterMs = opts.assistAfterMs ?? 0;
+      this.assistRampMs = opts.assistRampMs ?? 60000;
       this.keepMs = Math.max(40000, this.opts.windowMs + 10000);
       this.reset();
     }
@@ -502,6 +507,7 @@
       this.held = 0;    // ms spent in sync towards holdMs
       this.won = false;
       this.frozen = false;
+      this.liveMs = 0;  // ms with both hearts live this round (the fail-safe's clock)
       this.gap0 = null; // trend mode: gap between the average heart rates at the start of the round
       this.last = { raw: null, R: null, PLV: null, C: null, tempo: null, breath: null, spanMs: 0, wobbleA: null, wobbleB: null };
     }
@@ -509,6 +515,12 @@
     // start the heart-rate history again, but keep the bond and the hold where
     // they were until there is enough new history to score
     resume() { this.beats = { A: [], B: [] }; this.frozen = true; }
+    // the fail-safe's floor under the bond right now (0 until assistAfterMs)
+    get assist() {
+      if (!(this.assistAfterMs > 0) || this.liveMs <= this.assistAfterMs) return 0;
+      const x = Math.min(1, (this.liveMs - this.assistAfterMs) / Math.max(1, this.assistRampMs));
+      return x * x * (3 - 2 * x);
+    }
     get hold() { return this.holdMs > 0 ? Math.min(1, this.held / this.holdMs) : (this.flooded ? 1 : 0); }
     // the breathing guide {on, rate, t0 (server ms)}: mode 'guide' listens for it
     setGuide(g) { this.opts.guide = g && g.on ? { on: true, rate: Number(g.rate) || 6, t0: g.t0 } : null; }
@@ -529,6 +541,7 @@
         // rises gradually, falls twice as fast: a slip shows straight away
         if (!this.frozen) this.bond += (r.raw < this.bond ? 2 : 1) * this.rate * (r.raw - this.bond);
       }
+      this.bond = Math.max(this.bond, this.assist);
       this._flood();
       return r;
     }
@@ -537,6 +550,7 @@
       if (!liveA) this.beats.A = [];
       if (!liveB) this.beats.B = [];
       if (!liveA || !liveB) this.bond *= this.fade;
+      else { this.liveMs += dtMs; this.bond = Math.max(this.bond, this.assist); }
       this._flood();
       if (this.won) return;
       if (this.flooded) this.held += dtMs;

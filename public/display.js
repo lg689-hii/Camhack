@@ -51,7 +51,11 @@
   const LEVEL_NAMES = Object.keys(Bond.LEVELS);
   let level = LEVEL_NAMES.includes(params.get('level')) ? params.get('level') : 'normal';
   if (params.has('hold')) opts.holdMs = Number(params.get('hold')) * 1000;
-  const meter = new Bond.BondMeter({ ...Bond.levelOpts(level), ...opts });
+  // fail-safe: after 2 min (?assist=seconds, 0 = off) the bond is slowly
+  // pulled up so every pair syncs in the end; a new round (N / R) restarts it.
+  // Only the visible meter: dataMeter keeps the honest score for recordings.
+  const assistAfterMs = params.has('assist') ? Number(params.get('assist')) * 1000 : 120000;
+  const meter = new Bond.BondMeter({ ...Bond.levelOpts(level), ...opts, assistAfterMs });
   meter.level = level;
   // dataMeter: the same scoring, but it never stops. The visible meter
   // freezes once the round is won (the ending plays); this one keeps scoring
@@ -79,7 +83,7 @@
     B: { bpm: null, quality: 0, finger: false, present: false, lastBeat: -1e9 },
   };
   let guide = { on: false, rate: Number(params.get('guide')) || 6, t0: 0 };
-  let wasFlooded = false;
+  let wasFlooded = false, wasAssisting = false;
   let musicOn = false, ambient = null, mix = null, phoneOutput = false; // music.js soundscape, see "music" below
   let round = 0;
   let showDebug = params.get('debug') === '1';
@@ -500,6 +504,10 @@
     if (meter.flooded && !wasFlooded && !finale) { if (soundOn) playCue('chime'); if (musicOn) playCue('bloom'); }
     if (meter.flooded !== wasFlooded) logEvent(meter.flooded ? 'sync' : 'unsync', { bond: Math.round(meter.bond * 100) / 100 });
     if (rec && meter.flooded !== wasFlooded) rec.event(meter.flooded ? 'sync' : 'unsync', { bond: Math.round(meter.bond * 100) / 100 });
+    // the fail-safe started pulling the bond up: note it in the run log and the recording
+    const assisting = meter.assist > 0;
+    if (assisting && !wasAssisting) { logEvent('assist', { bond: Math.round(meter.bond * 100) / 100 }); if (rec) rec.event('assist', { bond: Math.round(meter.bond * 100) / 100 }); }
+    wasAssisting = assisting;
     wasFlooded = meter.flooded;
   }
 

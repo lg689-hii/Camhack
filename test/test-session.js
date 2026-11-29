@@ -90,5 +90,23 @@ function check(name, ok, info = '') { console.log(`${ok ? 'PASS' : 'FAIL'}  ${na
   check('summary waves: centred and scaled', w && Math.abs(mean) < 0.2 && Math.max(...w.vs) > 0.8, `mean ${mean.toFixed(2)}`);
 }
 
+{
+  // fail-safe: nothing for 2 min, then the bond is pulled up slowly to a win; a new round restarts the clock
+  const m = new Bond.BondMeter({ ...Bond.levelOpts('normal'), assistAfterMs: 120000 });
+  let t = 0;
+  for (; t < 120000; t += 250) m.tick(true, true, 250);
+  check('fail-safe: nothing before 2 min', m.bond === 0 && m.assist === 0);
+  for (; t < 135000; t += 250) m.tick(true, true, 250);
+  check('fail-safe: rises slowly (not in sync 15 s in)', m.bond > 0 && !m.flooded, `bond ${m.bond.toFixed(2)}`);
+  let wonAt = null;
+  for (; t < 240000 && wonAt === null; t += 250) { m.tick(true, true, 250); if (m.won) wonAt = t; }
+  check('fail-safe: they win in the end', wonAt !== null && wonAt < 200000, `won at ${wonAt && (wonAt / 1000).toFixed(0)} s`);
+  m.reset();
+  check('fail-safe: a new round restarts the clock', m.liveMs === 0 && m.assist === 0 && m.bond === 0);
+  const off = new Bond.BondMeter({});
+  for (let k = 0; k < 1000; k++) off.tick(true, true, 250);
+  check('fail-safe: off by default', off.bond === 0);
+}
+
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');
 process.exit(failed ? 1 : 0);
