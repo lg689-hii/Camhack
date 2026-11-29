@@ -418,40 +418,59 @@ button,a,summary { touch-action:manipulation; }
   #phoneBreathRing { transform:none !important; }
 }
 
-#screenSync { position:fixed; z-index:11; top:calc(var(--bar) + var(--st) + 12px); left:50%; transform:translateX(-50%);
-  display:grid; justify-items:center; width:min(218px,calc(100% - 32px)); padding:10px 16px 14px;
-  border:1px solid #ffffff28; border-radius:22px; color:var(--moon); background:var(--night);
-  box-shadow:0 12px 32px #14251c44; text-align:center; pointer-events:none; animation:screen-sync-card 2.8s ease both; }
-#screenSyncLabel { font:italic 24px/1.1 var(--serif); }
-.screen-sync-hearts { display:grid; place-items:center; width:100%; height:74px; }
-.screen-sync-hearts img,.screen-sync-hearts::before { grid-area:1/1; width:74px; height:74px; }
-.screen-sync-hearts img { animation:screen-sync-merge 1.4s cubic-bezier(.3,.05,.2,1) both; --entry-x:-36px; }
-.screen-sync-hearts .screen-sync-partner { animation-name:screen-sync-partner; --entry-x:36px; }
-.screen-sync-hearts::before { content:''; border:1px solid #efad67a0; border-radius:50%;
-  animation:screen-sync-ring 1.1s .65s ease-out both; }
+/* the big screen reached sync: a full-screen moment on each phone, two hearts fly together and merge */
+#screenSync { position:fixed; inset:0; z-index:35; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px;
+  padding:24px; color:var(--moon); text-align:center; cursor:pointer;
+  background:radial-gradient(circle at 50% 42%, #efad6740, transparent 60%), #14251ce8;
+  animation:screen-sync-card 4.6s ease both; -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); }
+#screenSyncLabel { font:italic clamp(40px,12vw,60px)/1 var(--serif); letter-spacing:-.04em; animation:screen-sync-rise .8s 1.15s cubic-bezier(.2,.7,.2,1) both; }
+#screenSyncSub { font:15px/1.4 system-ui,sans-serif; color:var(--mist); max-width:28ch; animation:screen-sync-rise .8s 1.4s cubic-bezier(.2,.7,.2,1) both; }
+.screen-sync-stage { position:relative; display:grid; place-items:center; width:min(78vw,300px); aspect-ratio:1; }
+.screen-sync-stage > * { grid-area:1/1; }
+.screen-sync-stage img { width:46%; height:46%; }
+.screen-sync-mine { --entry-x:-62%; animation:screen-sync-merge 1.3s cubic-bezier(.45,.05,.25,1) both, screen-sync-beat 1s 1.6s ease-in-out 3; }
+.screen-sync-partner { --entry-x:62%; animation:screen-sync-partner 1.3s cubic-bezier(.45,.05,.25,1) both; }
+.screen-sync-ring { width:46%; height:46%; border:2px solid var(--glow); border-radius:50%; opacity:0;
+  animation:screen-sync-ring 1.6s 1s ease-out both; }
+.screen-sync-ring:nth-child(2) { animation-delay:1.35s; }
+.screen-sync-ring:nth-child(3) { animation-delay:1.7s; }
+.screen-sync-sparks { position:relative; width:0; height:0; }
+.screen-sync-sparks i { position:absolute; left:-4px; top:-4px; width:8px; height:8px; border-radius:50%; background:var(--glow); box-shadow:0 0 10px var(--glow);
+  opacity:0; animation:screen-sync-spark 1.2s calc(1s + var(--d,0s)) cubic-bezier(.15,.7,.3,1) both; }
 @keyframes screen-sync-card {
-  0%,100% { opacity:0; }
-  10%,83% { opacity:1; }
+  0% { opacity:0; }
+  7%,88% { opacity:1; }
+  100% { opacity:0; }
 }
 @keyframes screen-sync-merge {
-  from { transform:translateX(var(--entry-x)) scale(.86); }
-  58% { transform:scale(1); }
-  77% { transform:scale(1.12); }
-  to { transform:scale(1); }
+  0% { transform:translateX(var(--entry-x)) scale(.7); opacity:0; }
+  15% { opacity:1; }
+  70% { transform:translateX(0) scale(1); }
+  82% { transform:scale(1.28); }
+  100% { transform:scale(1); }
 }
 @keyframes screen-sync-partner {
-  from { transform:translateX(var(--entry-x)) scale(.86); opacity:1; }
-  58% { transform:scale(1); opacity:.45; }
-  77%,to { transform:scale(1); opacity:0; }
+  0% { transform:translateX(var(--entry-x)) scale(.7); opacity:0; }
+  15% { opacity:1; }
+  70% { transform:translateX(0) scale(1); opacity:.7; }
+  82%,100% { transform:scale(1.28); opacity:0; }
 }
+@keyframes screen-sync-beat { 0%,40%,100% { transform:scale(1); } 15% { transform:scale(1.12); } 28% { transform:scale(1.04); } }
 @keyframes screen-sync-ring {
-  from { opacity:0; transform:scale(.6); }
-  25% { opacity:.8; }
-  to { opacity:0; transform:scale(1.5); }
+  0% { opacity:0; transform:scale(.8); }
+  15% { opacity:.9; }
+  100% { opacity:0; transform:scale(2.3); }
 }
+@keyframes screen-sync-spark {
+  0% { opacity:0; transform:translate(0,0) scale(.4); }
+  15% { opacity:1; }
+  100% { opacity:0; transform:translate(var(--x),var(--y)) scale(1); }
+}
+@keyframes screen-sync-rise { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:none; } }
 @media (prefers-reduced-motion:reduce) {
-  #screenSync,.screen-sync-hearts img { animation:none; }
-  .screen-sync-hearts .screen-sync-partner,.screen-sync-hearts::before { display:none; }
+  #screenSync,#screenSyncLabel,#screenSyncSub,.screen-sync-mine { animation:none; }
+  .screen-sync-partner,.screen-sync-ring,.screen-sync-sparks { display:none; }
+}
 }
 
 /* settings: a bottom sheet */

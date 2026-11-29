@@ -295,16 +295,24 @@
     screenSync.hidden = true;
     $('screenSyncStatus').textContent = '';
   }
-  function playScreenSync(label) {
+  // a ring of sparks thrown out where the two hearts meet
+  const sparks = screenSync && screenSync.querySelector('.screen-sync-sparks');
+  if (sparks) sparks.innerHTML = Array.from({ length: 14 }, (_, i) => {
+    const a = (i / 14) * Math.PI * 2, r = 110 + (i % 3) * 28;
+    return `<i style="--x:${Math.round(Math.cos(a) * r)}px;--y:${Math.round(Math.sin(a) * r)}px;--d:${(i % 4) * 0.05}s"></i>`;
+  }).join('');
+  if (screenSync) screenSync.onclick = hideScreenSync;
+  function playScreenSync(label, sub) {
     if (!screenSync || document.hidden) return;
     if (!screenSync.hidden) {
       hideScreenSync();
       void screenSync.offsetWidth; // restart the merge if the round finishes during the first animation
     }
     $('screenSyncLabel').textContent = label;
-    $('screenSyncStatus').textContent = label;
+    $('screenSyncSub').textContent = sub || '';
+    $('screenSyncStatus').textContent = sub ? `${label}. ${sub}` : label;
     screenSync.hidden = false;
-    screenSyncTimer = setTimeout(hideScreenSync, 2800);
+    screenSyncTimer = setTimeout(hideScreenSync, 4600);
   }
   if (!room) {
     document.addEventListener('visibilitychange', () => { if (document.hidden) hideScreenSync(); });
@@ -364,7 +372,10 @@
         }
       }
       if (!m.finale) historyLine = '';
-      if (renderCoach() && wasSynced && (enteredSync || newFinale)) playScreenSync(newFinale ? 'Round complete' : 'In sync');
+      if (renderCoach() && wasSynced && (enteredSync || newFinale)) {
+        if (newFinale) playScreenSync('Synced!', (m[player] && m[player].text) || 'Your hearts beat as one');
+        else playScreenSync('In sync', 'Your hearts are beating together. Hold it');
+      }
     }
   }
 
