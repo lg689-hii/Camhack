@@ -720,8 +720,8 @@
 
   // ---- a heart-rate line under each heart: the last 20 s, translucent,
   // scrolling, fading in from the left, with how it's changing written above
-  // its end (↑ 3 / ↓ 2 / steady, over the last 5 s). They follow the hearts,
-  // so as the hearts come together the two lines overlap.
+  // its end (↑ 3 / ↓ 2 / steady, over the last 5 s). Each stays on its own
+  // side (you left, your partner right), even as the hearts come together.
   const SPARK_MS = 20000;
   const trend = { A: { v: 0 }, B: { v: 0 } };
   function drawSparks(now, pos, cy, r, synced) {
@@ -736,8 +736,8 @@
       let lo = Infinity, hi = -Infinity;
       for (const v of ys) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
       const mid = (lo + hi) / 2, half = Math.max(3, (hi - lo) / 2) * 1.2;
-      const w = Math.min(1.8 * r, W * 0.44), bh = Math.min(46, H * 0.15);
-      const left = Math.max(4, Math.min(W - w - 4, pos[k] - w / 2));
+      const w = Math.min(1.8 * r, W * 0.42), bh = Math.min(46, H * 0.15);
+      const left = (k === me ? W * 0.25 : W * 0.75) - w / 2; // fixed halves: never overlap
       const top = Math.min(H - bh - 6, cy + r * 0.9);
       const X = (t) => left + w * (t - x1) / SPARK_MS;
       const Y = (v) => top + bh / 2 - ((v - mid) / half) * (bh / 2);
