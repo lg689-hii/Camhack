@@ -449,7 +449,7 @@
       // moved: the brightness jumped (finger or phone shifted) within the last
       // second, so this beat's timing can't be trusted. It is still sent and
       // drawn, but the bond score skips it.
-      const moved = t - diag.movedAt < 1000;
+      const moved = beat.t - diag.movedAt < 1000;
       if (beat.filled) net.send({ type: 'beat', t: beat.filled + net.offset, bpm: beat.bpm, quality: beat.quality, filled: true, moved }); // repaired missed beat
       net.send({ type: 'beat', t: beat.t + net.offset, bpm: beat.bpm, quality: beat.quality, moved });
       if (beat.filled) emit('beat', { t: beat.filled + net.offset, bpm: beat.bpm, quality: beat.quality, filled: true, moved });
