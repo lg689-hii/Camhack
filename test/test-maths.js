@@ -361,15 +361,16 @@ const ramp = (from, to, t0, t1) => (t) => from + (to - from) * Math.min(1, Math.
   const meterRun = (A, B, opts) => {
     const m = new BondMeter({ ...opts, ...levelOpts('normal') }); m.setGuide(GUIDE.guide);
     const all = [...A.map((t) => ['A', t]), ...B.map((t) => ['B', t])].sort((x, y) => x[1] - y[1]);
-    let floodedAt = null;
-    for (const [who, t] of all) { m.beat(who, t); if (m.flooded && floodedAt === null) floodedAt = t; }
-    return { m, floodedAt };
+    let floodedAt = null, firstUp = null;
+    for (const [who, t] of all) { m.beat(who, t); if (m.flooded && floodedAt === null) floodedAt = t; if (firstUp === null && m.bond > 0.1) firstUp = t; }
+    return { m, floodedAt, firstUp };
   };
   const heart = wander(72, 120);
   const A = heart.map((t) => t + (rand() - 0.5) * 50), B = heart.map((t) => t + 180 + (rand() - 0.5) * 50); // 180 ms apart, ±25 ms each
   const r = computeBond(A, B, GUIDE);
   check('lock: the same heart on both phones scores as in sync (no breathing needed)', r.raw > 0.95 && r.locked, `raw=${r.raw.toFixed(2)} lockR=${r.lockR?.toFixed(3)} breath=${r.breath?.toFixed(2)}`);
-  const { floodedAt } = meterRun(A, B, {});
+  const { floodedAt, firstUp } = meterRun(A, B, {});
+  check('lock: the bond starts climbing within about 8 s (no long wait at 0%)', firstUp !== null && firstUp < 9000, firstUp ? `above 10% at ${(firstUp / 1000).toFixed(1)} s` : 'never');
   check('lock: ...and the meter reaches In sync within about 20 s', floodedAt !== null && floodedAt < 25000, floodedAt ? `at ${(floodedAt / 1000).toFixed(0)} s` : 'never');
   const r0 = computeBond(A, B, { ...GUIDE, useLock: false });
   check('lock: useLock=false turns it off', !(r0.raw > 0.5), `raw=${r0.raw?.toFixed(2)}`);

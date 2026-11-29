@@ -24,7 +24,7 @@
 //   raw = (1 - wRate) * breath + wRate * rate      (wRate is 0 by default: no free points)
 //
 // In EVERY mode: if the two hearts genuinely beat as one (B's beats land at
-// the same point of A's beat, within ~40 ms, for ~16 beats and then 6 s more, e.g. one
+// the same point of A's beat, within ~40 ms, for ~16 beats and then 7 s more, e.g. one
 // person with a finger on each phone), raw = max(raw, lock). See beatLock.
 // Someone not breathing with the guide has little wobble AT the guide's rate,
 // so strangers ignoring it don't sync by luck. With the guide off, the score
@@ -113,14 +113,17 @@
     // with a finger on each phone) are in sync, whatever the breathing does ----
     useLock: true,
     lockBeats: 16,   // look at this many recent beats of B (~14 s at 70 bpm)
-    lockMinBeats: 12, // ...and need at least this many of them inside an A beat interval
+    lockMinBeats: 12, // ...and need at least this many of them inside an A beat interval to trust it
+    lockStartBeats: 6, // BondMeter: from this many, the bond starts building (capped until it is trusted)
+    lockEarly: 0.3,  // BondMeter: how high the first few matching beats can lift the bond
+    lockCap: 0.8,    // BondMeter: how high the lock can lift the bond before lockHoldMs has passed (below In sync)
     lockFull: 0.96,  // beat-phase lock (resultant length) that counts as one heart (~40 ms spread at 70 bpm)...
     lockZero: 0.88,  // ...and this or less counts as none (~70 ms spread)
     lockDriftZero: 0.4, // gap's von Neumann ratio at or below this = drifting (two hearts)...
     lockDriftFull: 0.7, // ...and from this up = beat-to-beat jitter round a constant delay (one heart)
     lockMaxGap: 3,   // bpm: average rates further apart than this can't be one heart
     lockRate: 0.3,   // BondMeter: how fast the bond rises while the lock counts (per beat; levels use 0.05-0.12)
-    lockHoldMs: 6000, // BondMeter: the lock must stay up this long before it counts (strangers only line up for a while)
+    lockHoldMs: 7000, // BondMeter: the lock must stay up this long before it counts (strangers only line up for a while)
   };
   DEFAULTS.mode = 'guide';
 
@@ -412,11 +415,11 @@
   // and their heart rates wander differently), so a tight cluster that keeps up
   // (BondMeter: lockHoldMs) only happens when it is the same pulse, give or take a
   // constant delay (network, camera, the other hand). Returns {lock 0..1, R, n}.
-  function beatLock(beatsA, beatsB, o, fA, fB) {
+  function beatLock(beatsA, beatsB, o, fA, fB, nBeats = o.lockBeats, minBeats = o.lockMinBeats) {
     if (Math.abs(fA - fB) > o.lockMaxGap) return { lock: 0, R: null, n: 0 };
     // where each B beat lands inside A's beat interval; null if that interval
     // isn't a clean single beat (a missed or doubled A beat)
-    const recentB = beatsB.slice(-o.lockBeats);
+    const recentB = beatsB.slice(-nBeats);
     const from = Math.max(0, beatsA.findIndex((t) => t >= recentB[0] - 3 * MAX_IBI));
     const A = beatsA.slice(from), ibi = A.slice(1).map((t, i) => t - A[i]);
     const ph = [];
@@ -429,7 +432,7 @@
       ph.push(Math.abs(d - med) > 0.25 * med ? null : (2 * Math.PI * (t - A[j])) / d);
     }
     const ok = ph.filter((p) => p !== null), n = ok.length;
-    if (n < o.lockMinBeats) return { lock: 0, R: null, n };
+    if (n < minBeats) return { lock: 0, R: null, n };
     const re = ok.reduce((s, p) => s + Math.cos(p), 0) / n, im = ok.reduce((s, p) => s + Math.sin(p), 0) / n;
     const R = Math.hypot(re, im), mean = Math.atan2(im, re);
     // One heart: the gap between the phones is a constant delay plus jitter,
@@ -452,9 +455,9 @@
     const o = { ...DEFAULTS, ...opts };
     const out = computeBondInner(beatsA, beatsB, o);
     if (!o.useLock || out.fA === null || out.fB === null) return out;
-    const L = beatLock(beatsA, beatsB, o, out.fA, out.fB);
+    const L = beatLock(beatsA, beatsB, o, out.fA, out.fB, o.lockBeats, Math.min(o.lockMinBeats, o.lockStartBeats ?? o.lockMinBeats));
     out.rawBase = out.raw; // the score without the lock
-    out.lock = L.lock; out.lockR = L.R; out.lockJitter = L.jitter ?? null;
+    out.lock = L.lock; out.lockR = L.R; out.lockJitter = L.jitter ?? null; out.lockN = L.n;
     // the same heartbeat on both phones is in sync, breathing or not
     if (L.lock > 0 && (out.raw === null || L.lock > out.raw)) { out.raw = L.lock; out.locked = true; }
     return out;
@@ -600,12 +603,29 @@
       const r = computeBond(this.beats.A, this.beats.B, { ...this.opts, gap0: this.gap0 });
       // one heart on both phones stays locked for good; two people who happen
       // to line up drift apart again, so the lock only counts once it has held
-      if ((r.lock || 0) >= 0.5) { if (this.lockSince === null) this.lockSince = t; } else this.lockSince = null;
-      if (r.locked && (this.lockSince === null || t - this.lockSince < (this.opts.lockHoldMs || 0))) { r.raw = r.rawBase; r.locked = false; }
+      // The lock builds up instead of jumping: from lockStartBeats matching beats
+      // the bond starts rising, up to lockCap (short of In sync) once lockMinBeats
+      // match and while lockHoldMs runs; after that the lock counts in full.
+      if (r.lock !== undefined) {
+        const o = this.opts, full = (r.lockN || 0) >= o.lockMinBeats;
+        if (full && r.lock >= 0.5) { if (this.lockSince === null) this.lockSince = t; } else if (r.lock < 0.5) this.lockSince = null;
+        let allow = 0;
+        if (r.lock >= 0.5) {
+          const start = Math.min(o.lockMinBeats, o.lockStartBeats ?? o.lockMinBeats);
+          const ev = Math.max(0, Math.min(1, ((r.lockN || 0) - start + 1) / (o.lockMinBeats - start + 1)));
+          const prog = this.lockSince === null ? 0 : Math.min(1, (t - this.lockSince) / Math.max(1, o.lockHoldMs || 0));
+          // early (fewer than lockMinBeats): a small, visible start (up to lockEarly);
+          // trusted beats: up to lockCap while lockHoldMs runs; then in full
+          const early = o.lockEarly ?? 0.3, cap = o.lockCap ?? 0.8;
+          allow = r.lock * (prog >= 1 ? 1 : !full ? early * (0.4 + 0.6 * ev) : early + (cap - early) * prog);
+        }
+        r.lockTrusted = r.lock >= 0.5 && this.lockSince !== null && t - this.lockSince >= (o.lockHoldMs || 0);
+        if (allow > 0 && (r.rawBase === null || allow > r.rawBase)) { r.raw = allow; r.locked = true; } else { r.raw = r.rawBase; r.locked = false; }
+      }
       // trend mode: the starting gap is the first one measured on a full window
       if (this.gap0 === null && r.gap !== undefined && (r.spanMs || 0) >= this.opts.convWindowMs * 0.75) this.gap0 = r.gap;
       // after a pause: hold the bond where it was until the breath score is back
-      if (this.frozen && (r.breath !== null || r.locked)) this.frozen = false;
+      if (this.frozen && (r.breath !== null || r.lockTrusted)) this.frozen = false;
       if (r.raw !== null) {
         this.last = r;
         // rises gradually, falls twice as fast: a slip shows straight away
